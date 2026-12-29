@@ -268,9 +268,10 @@
     rent: (s) => s.phase === "night" && s.day === D.rent.every - 1,
     order: (s) => s.phase === "night" && !!s.offerOrder,
   };
-  // seen: { 도움말: 나온 날 }. 하루에 하나까지
+  // seen: { 도움말: 나온 때 }. 아침에 하나, 밤에 하나까지
+  const hintSlot = (s) => s.day * 2 + (s.phase === "morning" ? 0 : 1);
   function hint(s, place, price, seen) {
-    if (Object.values(seen).includes(s.day)) return null;
+    if (Object.values(seen).includes(hintSlot(s))) return null;
     const v = s.phase === "morning" && place ? preview(s, place, price) : null;
     return Object.keys(HINTS).find((id) => !(id in seen) && HINTS[id](s, v)) || null;
   }
@@ -374,7 +375,7 @@
   }
 
   const API = {
-    hint, HINTS,
+    hint, hintSlot, HINTS,
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, newsDays, newsRate, preview, open, nextRentDay, rentDue, takeSecret,
     costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };

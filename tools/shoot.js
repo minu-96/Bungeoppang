@@ -170,8 +170,8 @@ async function main() {
     check("자리 넷의 예상과 버튼이 한 화면", !hiddenDays.length, hiddenDays.join(","));
     check("주문을 받고 무를 수 있음", orderToggles);
     check("주문한 날의 결과가 나옴", /주문 \d+봉지를 냈습니다/.test(orderDone) && /주문을 못 지켜 [\d,]+원/.test(missDone), [orderDone, missDone].map((x) => x.split("\n").find((l) => l.includes("주문"))).join(" / "));
-    const days = Object.keys(hints).map((x) => parseInt(x));
-    check("첫 판 도움말이 하루에 하나씩", days.length >= 5 && new Set(days).size === days.length, Object.entries(hints).map((x) => x.join(" ")).join(" | "));
+    const days = Object.keys(hints);
+    check("첫 판 도움말이 제때 나옴", days.length >= 6 && /자릿세/.test(hints["4일째 밤"]) && !!hints["2일째 밤"], Object.entries(hints).map((x) => x.join(" ")).join(" | "));
     const inRules = await js(`JSON.parse(localStorage.getItem("bungeo.seen")) && Object.keys(JSON.parse(localStorage.getItem("bungeo.seen"))).length`);
     check("본 도움말을 적어 둠", inRules === days.length, String(inRules));
     check("껐다 켜도 화면이 그대로 (2, 6, 12, 18일째. 2일째는 주문을 받아 둔 채)", resumed);

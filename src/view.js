@@ -58,7 +58,7 @@
       const id = R.hint(s, ui.place, ui.price, seen);
       if (!id) return "";
       shown = { day: s.day, phase: s.phase, id };
-      store.set(KEY.seen, JSON.stringify({ ...seen, [id]: s.day }));
+      store.set(KEY.seen, JSON.stringify({ ...seen, [id]: R.hintSlot(s) }));
     }
     return `<p class="hint" role="status">${T.hints[shown.id]}</p>`;
   }
