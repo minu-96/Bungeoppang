@@ -404,3 +404,35 @@ test("새 비법: 단체 전문은 받을 돈 2배, 낼 돈 0", () => {
     assert.equal(s.offerOrder.fine, 0);
   }
 });
+
+test("도움말: 표의 때에 나오고, 하루에 하나, 되풀이되지 않음", () => {
+  assert.deepEqual(Object.keys(R.HINTS), Object.keys(D.text.hints));
+  const all = Object.keys(R.HINTS), except = (id) => Object.fromEntries(all.filter((x) => x !== id).map((x) => [x, 0]));
+  const plain = (day, over) => {
+    const s = at(day, "plain", over);
+    for (const d of [day, day + 1, day + 2]) s.news[d - 1] = "plain";
+    return s;
+  };
+  assert.equal(R.hint(plain(1), null, "fair", {}), "first");
+  assert.equal(R.hint(plain(2), null, "fair", { first: 1 }), "seats");
+  assert.equal(R.hint(plain(2), null, "fair", { first: 2 }), null); // 오늘 이미 나옴
+  let s = plain(3);
+  assert.equal(R.hint(s, null, "fair", except("ahead")), null);
+  s.news[4] = "snow";
+  assert.equal(R.hint(s, null, "fair", except("ahead")), "ahead");
+  assert.equal(R.hint(plain(3), "school", "fair", except("dear")), "dear"); // 30명, 틀 24
+  assert.equal(R.hint(plain(3), "school", "dear", except("dear")), null);
+  assert.equal(R.hint(plain(3), "market", "fair", except("dear")), null); // 22명
+  s = plain(3);
+  s.seats.market = 2;
+  assert.equal(R.hint(s, "market", "fair", except("cheap")), "cheap");
+  assert.equal(R.hint(s, "market", "cheap", except("cheap")), null);
+  s = plain(4);
+  R.open(s, "market", "fair");
+  assert.equal(R.hint(s, null, "fair", except("rent")), "rent");
+  assert.equal(R.hint(s, null, "fair", except("buy")), "buy");
+  s = plain(2);
+  R.open(s, "market", "fair");
+  assert.equal(R.hint(s, null, "fair", except("order")), "order");
+  assert.equal(R.hint(s, null, "fair", Object.fromEntries(all.map((x) => [x, 0]))), null);
+});

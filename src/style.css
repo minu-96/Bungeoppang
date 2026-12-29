@@ -59,6 +59,7 @@ button:focus-visible, summary:focus-visible { outline: 3px solid #2f6db5; outlin
 .prices { display: flex; gap: 6px; }
 .price { flex: 1; min-height: 46px; font-weight: 700; }
 .foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px 0 8px; position: sticky; bottom: 0; background: var(--back); }
+.hint { background: var(--warm); border-left: 4px solid var(--bean); border-radius: 4px; padding: 3px 8px; font-size: 14px; }
 .pair { display: flex; gap: 8px; }
 .pair .main { flex: 1; }
 .menu { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; color: var(--soft); font-size: 13px; }
@@ -86,6 +87,7 @@ summary { width: fit-content; }
 /* 휴대폰 브라우저의 주소창 때문에 낮아진 화면: 자리 넷의 예상이 한눈에 들어오게 */
 @media (max-height: 760px) {
   .card.pick:not([aria-pressed="true"]) .line { display: none; }
+  body:has(.hint) .card.pick .line { display: none; }
   #app > details summary { padding: 1px 0; }
 }
 .dev { display: flex; gap: 6px; padding: 6px 0; }

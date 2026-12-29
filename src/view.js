@@ -4,7 +4,7 @@
   const R = globalThis.BungeoRules, D = R.D, T = D.text;
   const app = document.getElementById("app");
   const DEV = new URLSearchParams(location.search).has("dev");
-  const KEY = { save: "bungeo.save", prev: "bungeo.save.prev", best: "bungeo.best" };
+  const KEY = { save: "bungeo.save", prev: "bungeo.save.prev", best: "bungeo.best", seen: "bungeo.seen", past: "bungeo.past" };
 
   let s = null; // 지금 판
   let ui = { place: null, price: "fair", secret: null };
@@ -39,6 +39,37 @@
     return { broken: texts.length > 0 };
   }
 
+  const read = (k, or) => {
+    try { return JSON.parse(store.get(k)) || or; } catch { return or; }
+  };
+
+  // ── 도움말 ──
+  let shown = null; // 지금 화면에 나와 있는 것 { day, phase, id }
+  const past = () => read(KEY.past, null); // 지난 판 { day, why, hard }
+  const isFirstGame = () => !past() && !bestMoney();
+  function hintLine() {
+    const old = past();
+    if (s.phase === "morning" && s.day === 1 && old && old.why && T.why[old.why]) {
+      return `<p class="hint">${say(T.lastWinter, { day: Number(old.day), why: T.why[old.why] })}</p>`;
+    }
+    if (!isFirstGame()) return "";
+    if (!shown || shown.day !== s.day || shown.phase !== s.phase) {
+      const seen = read(KEY.seen, {});
+      const id = R.hint(s, ui.place, ui.price, seen);
+      if (!id) return "";
+      shown = { day: s.day, phase: s.phase, id };
+      store.set(KEY.seen, JSON.stringify({ ...seen, [id]: s.day }));
+    }
+    return `<p class="hint" role="status">${T.hints[shown.id]}</p>`;
+  }
+  // 끝난 판에서 다음 판으로 가져갈 것
+  function remember() {
+    const missed = R.review(R.toRecord(s)).missed, early = s.end === D.failed.id && s.day <= D.rent.every * 3;
+    store.set(KEY.past, JSON.stringify({ day: missed ? missed.day : 0, why: missed ? missed.why : null, hard: early ? ((past() || {}).hard || 0) + 1 : 0 }));
+  }
+  const ruleLines = () => [...T.rules, ...Object.keys(T.hints).filter((id) => id in read(KEY.seen, {})).map((id) => T.hints[id]),
+    ...((past() || {}).hard >= D.hardLosses ? [T.hardHint] : [])];
+
   // ── 조각 ──
   const pressed = (on) => `aria-pressed="${on ? "true" : "false"}"`;
 
@@ -67,7 +98,7 @@
     ? `<details class="soft"><summary>${s.secrets.map((id) => D.secrets[id].name).join(" · ")}</summary><ul>${s.secrets.map((id) => `<li><b>${D.secrets[id].name}</b> ${D.secrets[id].line}</li>`).join("")}</ul></details>`
     : "";
 
-  const menu = () => `<div class="menu"><details><summary>${T.rulesTitle}</summary><ul>${T.rules.map((x) => `<li>${x}</li>`).join("")}</ul></details>
+  const menu = () => `<div class="menu"><details><summary>${T.rulesTitle}</summary><ul>${ruleLines().map((x) => `<li>${x}</li>`).join("")}</ul></details>
     <button data-do="restart">${T.restart}</button></div>${DEV ? devMenu() : ""}`;
 
   // ── 화면 ──
@@ -96,7 +127,7 @@
         <span class="soft line">${P.line}</span></button>`;
     }).join("");
     app.innerHTML = `${top()}${news(0)}${owned()}${cards}
-      <div class="foot"><div class="prices">${R.PRICES.map((c) => `<button class="price" data-price="${c}" ${pressed(ui.price === c)}>${D.prices[c].name}</button>`).join("")}</div>
+      <div class="foot">${hintLine()}<div class="prices">${R.PRICES.map((c) => `<button class="price" data-price="${c}" ${pressed(ui.price === c)}>${D.prices[c].name}</button>`).join("")}</div>
       <button class="btn main" data-do="open" ${ui.place ? "" : "disabled"}>${T.open}</button></div>${menu()}`;
   }
 
@@ -131,7 +162,7 @@
         ${cost === null ? "" : `<button class="btn" data-buy="${g}" aria-label="${G.name} ${won(cost)}" ${R.canBuy(s, g) ? "" : "disabled"}>${won(cost)}</button>`}</section>`;
     }).join("");
     const short = Math.ceil(R.shortTomorrow(s) / 1000) * 1000;
-    return `${news(1)}${orderCard()}${rows}<div class="foot">${short ? `<p class="warn" role="status">${say(T.runShort, { n: num(short) })}</p>` : ""}
+    return `${news(1)}${orderCard()}${rows}<div class="foot">${hintLine()}${short ? `<p class="warn" role="status">${say(T.runShort, { n: num(short) })}</p>` : ""}
       <div class="pair">${s.bought.length ? `<button class="btn" data-do="undo">${T.undo}</button>` : ""}<button class="btn main" data-do="next">${T.next}</button></div></div>${menu()}`;
   }
 
@@ -261,7 +292,10 @@
       ui = { place: null, price: "fair", secret: null };
       if (s.phase === "end") {
         clearSave();
-        if (!noSave && s.money > bestMoney()) store.set(KEY.best, s.money);
+        if (!noSave) {
+          remember();
+          if (s.money > bestMoney()) store.set(KEY.best, s.money);
+        }
       }
       drawTop(true);
     },
@@ -300,7 +334,7 @@
   });
 
   // ── 시험 메뉴. 주소 끝에 ?dev ──
-  const devMenu = () => `<div class="dev"><button data-do="devSkip">날 건너뛰기</button><button data-do="devMoney">돈 +100,000</button><button data-do="devSeed">씨앗 정하기</button></div>`;
+  const devMenu = () => `<div class="dev"><button data-do="devSkip">날 건너뛰기</button><button data-do="devMoney">돈 +100,000</button><button data-do="devSeed">씨앗 정하기</button><button data-do="devFirst">첫 판으로</button></div>`;
   if (DEV) {
     doing.devSkip = () => {
       if (!s || s.phase === "end") return;
@@ -319,6 +353,11 @@
       noSave = true;
       clearSave();
       draw();
+    };
+    doing.devFirst = () => { // 기록과 본 도움말을 지우고 처음 하는 사람처럼
+      for (const k of Object.values(KEY)) store.drop(k);
+      shown = null;
+      begin();
     };
     doing.devSeed = () => {
       const x = prompt("씨앗이나 복사한 기록") || "";

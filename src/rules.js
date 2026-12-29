@@ -257,6 +257,24 @@
     s.phase = "morning";
   }
 
+  // 첫 판 도움말의 때. 말은 src/data.js의 hints. 위의 것이 먼저다
+  const HINTS = {
+    first: (s) => s.phase === "morning" && s.day === 1,
+    seats: (s) => s.phase === "morning" && s.day === 2,
+    ahead: (s) => s.phase === "morning" && [1, 2].some((i) => s.day + i <= D.days && PLACES.some((p) => D.news[newsOf(s, s.day + i)][p] > 2)),
+    dear: (s, v) => !!v && v.price !== "dear" && v.mid > panSize(s),
+    cheap: (s, v) => !!v && v.price !== "cheap" && v.mid < panSize(s) / 2,
+    buy: (s) => s.phase === "night" && GOODS.some((g) => canBuy(s, g)),
+    rent: (s) => s.phase === "night" && s.day === D.rent.every - 1,
+    order: (s) => s.phase === "night" && !!s.offerOrder,
+  };
+  // seen: { 도움말: 나온 날 }. 하루에 하나까지
+  function hint(s, place, price, seen) {
+    if (Object.values(seen).includes(s.day)) return null;
+    const v = s.phase === "morning" && place ? preview(s, place, price) : null;
+    return Object.keys(HINTS).find((id) => !(id in seen) && HINTS[id](s, v)) || null;
+  }
+
   // 저장과 기록: 씨앗과 고른 것만 남기고, 처음부터 다시 풀어 같은 판을 만든다
   function toRecord(s) {
     return {
@@ -356,6 +374,7 @@
   }
 
   const API = {
+    hint, HINTS,
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, newsDays, newsRate, preview, open, nextRentDay, rentDue, takeSecret,
     costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };

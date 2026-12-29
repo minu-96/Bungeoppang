@@ -95,6 +95,12 @@ async function main() {
     await measure("처음");
     await tap("[data-do=start]");
     await shot("S1");
+    const hints = {};
+    const note = async (when) => {
+      const h = await text(".hint");
+      if (h && !Object.values(hints).includes(h)) hints[when] = h;
+    };
+    await note("1일째");
     const seen = async () => js(`(()=>{const f=document.querySelector(".foot").getBoundingClientRect().top;return [...document.querySelectorAll(".forecast")].every(e=>e.getBoundingClientRect().bottom<=f+1)})()`);
     let hiddenDays = [];
     let last = 0;
@@ -112,6 +118,7 @@ async function main() {
       await measure(`${day}일째 아침`);
       await js("scrollTo(0,0)");
       if (!(await seen())) hiddenDays.push(day);
+      await note(`${day}일째`);
       if (day === 6) await shot("S1b");
       await tap("[data-do=open]");
       if (day > 3) await js(`document.querySelector(".result")?.click()`); // 앞의 사흘만 끝까지 기다려 잰다
@@ -128,6 +135,7 @@ async function main() {
         await tap("[data-do=secret]");
       }
       if (day === 6) await shot("S2");
+      await note(`${day}일째 밤`);
       await measure(`${day}일째 밤`);
       if (day < 16) for (const g of ["pan", "lamp", "filling"]) {
         const ok = await js(`(()=>{const b=document.querySelector("[data-buy=${g}]");if(!b||b.disabled)return false;const n=x=>+x.replace(/[^\\d]/g,"");const need=document.querySelector(".rent").innerText;return n(document.querySelectorAll(".hud b")[1].innerText)-n(b.innerText)>n(need.split("자릿세")[1])*${day % 5 === 0 ? 0 : day < 6 ? 0.5 : 0.8}+20000})()`);
@@ -162,6 +170,10 @@ async function main() {
     check("자리 넷의 예상과 버튼이 한 화면", !hiddenDays.length, hiddenDays.join(","));
     check("주문을 받고 무를 수 있음", orderToggles);
     check("주문한 날의 결과가 나옴", /주문 \d+봉지를 냈습니다/.test(orderDone) && /주문을 못 지켜 [\d,]+원/.test(missDone), [orderDone, missDone].map((x) => x.split("\n").find((l) => l.includes("주문"))).join(" / "));
+    const days = Object.keys(hints).map((x) => parseInt(x));
+    check("첫 판 도움말이 하루에 하나씩", days.length >= 5 && new Set(days).size === days.length, Object.entries(hints).map((x) => x.join(" ")).join(" | "));
+    const inRules = await js(`JSON.parse(localStorage.getItem("bungeo.seen")) && Object.keys(JSON.parse(localStorage.getItem("bungeo.seen"))).length`);
+    check("본 도움말을 적어 둠", inRules === days.length, String(inRules));
     check("껐다 켜도 화면이 그대로 (2, 6, 12, 18일째. 2일째는 주문을 받아 둔 채)", resumed);
     check("장사 결과가 1.5초 안", slowest <= 1600, slowest + "ms (재는 틈 포함)");
     await tap("[data-do=copy]");
@@ -170,6 +182,9 @@ async function main() {
     const again = await js(`(async()=>{const t=performance.now();document.querySelector("[data-do=again]").click();while(!document.querySelector("[data-place]"))await new Promise(requestAnimationFrame);return Math.round(performance.now()-t)})()`);
     check("다시 하기 뒤 1초 안에 첫날", again < 1000 && (await text(".hud")).startsWith("1일째"), again + "ms");
 
+    check("다음 판 첫날에 지난 판의 아까운 날", /^지난겨울 가장 아까운 날: \d+일째, /.test(await text(".hint")) && (await seen()), await text(".hint"));
+    await shot("S1h");
+    check("규칙 보기에 본 도움말이 남음", (await js(`document.querySelectorAll(".menu li").length`)) === 4 + inRules);
     await js(`localStorage.setItem("bungeo.save","{깨짐");localStorage.setItem("bungeo.save.prev","깨짐")`);
     await open();
     check("깨진 저장을 알리고 열림", (await text("[role=alert]")).length > 0 && (await has("[data-do=start]")));
@@ -195,6 +210,13 @@ async function main() {
     await shot("S4b");
     await measure("진 결과");
     check("진 판도 까닭과 함께 끝남", /모자랐다/.test(await text(".end")), await text(".end .warn"));
+    // 한 번 더 지면 규칙 보기에 한 줄이 더 나온다
+    const lose = `(()=>{const go=(q)=>{const b=document.querySelector(q);if(b&&!b.disabled)b.click();return !!b};go("[data-do=again]");
+      for(let i=0;i<200&&!document.querySelector("[data-do=again]");i++){if(go("[data-place=school]"))go("[data-do=open]");else if(go("[data-secret]"))go("[data-do=secret]");else go("[data-do=next]")}})()`;
+    const hard = async () => (await tap("[data-do=again]"), js(`/본전까지 며칠인지/.test(document.querySelector(".menu").textContent)`));
+    await js(lose);
+    await js(lose);
+    check("두 판 잇달아 일찍 지면 규칙 보기에 한 줄", await hard());
     // 소식통이 있으면 글피까지 보인다
     await js(`localStorage.setItem("bungeo.save", ${JSON.stringify(savedWith("scout"))})`);
     await open();
