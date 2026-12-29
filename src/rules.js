@@ -46,6 +46,7 @@
       regulars: each(PLACES, () => 0),
       secrets: [], offer: [],
       news: makeNews(seed),
+      waiting: each(PLACES, () => 0), // 번호표를 들고 돌아간 손님
       kept: 0, // 보온통에 남은 봉지
       soldOut: false, // 어제 하나도 남기지 않았는지
       credits: 0, debt: 0,
@@ -61,11 +62,14 @@
   const step = (s, g) => D.goods[g].steps[s.levels[g]];
   const panSize = (s) => step(s, "pan") + having(s, "panPlus").reduce((a, x) => a + x.panPlus, 0);
 
+  const newsDays = (s) => 3 + having(s, "newsAhead").reduce((a, x) => a + x.newsAhead, 0); // 오늘부터 며칠 치가 보이는지
+  const newsRate = (s, place, day = s.day) => having(s, "floorNews").reduce((a, x) => Math.max(a, x.floorNews), D.news[newsOf(s, day)][place]);
+
   // 고르기 전에 보이는 것. 판을 바꾸지 않는다
   function preview(s, place, price, pan = panSize(s)) {
     const P = D.places[place], V = D.prices[price];
-    const news = D.news[newsOf(s)][place];
-    let mean = P.guests * news * step(s, "lamp") * (s.seats[place] / D.seats.max) * V.guests * times(s, "guests");
+    const news = D.news[newsOf(s)][place]; // 대목 값은 원래 배율로 본다
+    let mean = P.guests * newsRate(s, place) * step(s, "lamp") * (s.seats[place] / D.seats.max) * V.guests * times(s, "guests");
     for (const x of having(s, "freshGuests")) if (s.seats[place] >= x.freshSeats) mean *= x.freshGuests;
     if (s.soldOut) mean *= times(s, "soldOutGuests");
     if (s.day >= D.rush.from) mean *= D.rush.guests;
@@ -75,18 +79,20 @@
     unit = round(unit, 100);
 
     const reg = s.regulars[place];
-    const low = round(mean * (1 - P.spread)) + reg;
-    const high = round(mean * (1 + P.spread)) + reg;
-    const mid = round(mean) + reg;
-    const cost = D.baseCost * P.cost;
+    const sure = reg + s.waiting[place]; // 흔들리지 않고 오는 손님
+    const low = round(mean * (1 - P.spread)) + sure;
+    const high = round(mean * (1 + P.spread)) + sure;
+    const mid = round(mean) + sure;
+    const more = reg * (having(s, "regularBags").reduce((a, x) => Math.max(a, x.regularBags), 1) - 1); // 단골이 더 사는 봉지
+    const cost = round(D.baseCost * P.cost * times(s, "cost"));
     const due = s.order && s.order.day === s.day ? s.order : null, here = !!due && due.place === place;
-    const bake = Math.max(0, Math.min(Math.min(pan, high + (here ? due.bags : 0)) - s.kept, Math.floor(s.money / cost)));
+    const bake = Math.max(0, Math.min(Math.min(pan, high + more + (here ? due.bags : 0)) - s.kept, Math.floor(s.money / cost)));
     const stock = s.kept + bake;
     const kept = here && stock >= due.bags; // 주문에 먼저 내고 남은 것을 손님에게
     const free = stock - (kept ? due.bags : 0);
     const extra = !due ? 0 : kept ? due.pay : -due.fine;
-    const gain = (guests) => Math.min(guests, free) * unit - bake * cost + extra;
-    return { place, price, mean, unit, low, high, mid, bake, stock, free, cost, due, kept, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
+    const gain = (guests) => Math.min(guests + more, free) * unit - bake * cost + extra;
+    return { place, price, mean, unit, low, high, mid, sure, more, bake, stock, free, cost, due, kept, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
   }
 
   // 장사. guests를 주면 흔들림 대신 그 손님 수를 쓴다(시험용)
@@ -96,10 +102,13 @@
     const P = D.places[place], V = D.prices[price];
     if (guests === undefined) {
       const shake = (stream(s.seed, "guests", s.day)() * 2 - 1) * P.spread;
-      guests = round(v.mean * (1 + shake)) + s.regulars[place];
+      guests = round(v.mean * (1 + shake)) + v.sure;
     }
     s.money -= v.bake * v.cost; // ① 재료비 ② 손님
-    const sold = Math.min(guests, v.free), away = guests - sold, left = v.free - sold;
+    const sold = Math.min(guests + v.more, v.free), left = v.free - sold;
+    // 단골이 먼저 산다. 세 봉지를 다 못 산 단골도 그냥 돌아간 것으로 센다
+    const perOne = s.regulars[place] ? 1 + v.more / s.regulars[place] : 1, forReg = s.regulars[place] * perOne;
+    const away = sold >= forReg ? guests + v.more - sold : guests - Math.floor(sold / perOne);
     s.money += sold * v.unit; // ③
     let order = null;
     if (v.due) {
@@ -117,6 +126,7 @@
     reg = cut(reg * V.keep); // ⑤
     for (const x of having(s, "leftRegular")) reg += left * x.leftRegular; // ⑥
     s.regulars[place] = Math.min(reg, D.regular.max);
+    s.waiting[place] = having(s, "comeBack").length ? away : 0;
     const keepAway = having(s, "keepAway").length > 0;
     for (const p of PLACES) if (p !== place && !keepAway) s.regulars[p] = cut(s.regulars[p] * D.regular.away); // ⑦
 
@@ -147,8 +157,8 @@
     const can = PLACES.filter((p) => p !== top);
     const place = can[Math.floor(stream(s.seed, "orders", s.day)() * can.length)];
     const bags = round(step(s, "pan") * O.share);
-    const pay = round(bags * step(s, "filling") * D.places[place].price * O.pay, 1000);
-    return { day, place, bags, pay, fine: round(pay * O.fine, 1000) };
+    const pay = round(bags * step(s, "filling") * D.places[place].price * O.pay * times(s, "orderPay"), 1000);
+    return { day, place, bags, pay, fine: round(pay * O.fine * times(s, "orderFine"), 1000) };
   }
   function takeOrder(s) {
     if (s.phase !== "night" || !s.offerOrder) throw new Error("받을 주문이 없음");
@@ -284,7 +294,7 @@
 
   // 며칠이면 본전인지. 보통 날(모든 자리 4칸, 소식은 나오는 비율대로)의 가장 좋은 벌이가 얼마나 느는지로 셈한다
   function typicalGain(s) {
-    const t = { ...s, day: Math.min(s.day + 1, D.days), seats: each(PLACES, () => D.seats.max - 1), money: 1e9, kept: 0, soldOut: false, order: null };
+    const t = { ...s, day: Math.min(s.day + 1, D.days), seats: each(PLACES, () => D.seats.max - 1), money: 1e9, kept: 0, soldOut: false, order: null, waiting: each(PLACES, () => 0) };
     const plain = t.day < D.rush.from ? D.plainChance : 0;
     const names = Object.keys(D.news);
     return names.reduce((sum, n) => {
@@ -346,7 +356,7 @@
   }
 
   const API = {
-    D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
+    D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, newsDays, newsRate, preview, open, nextRentDay, rentDue, takeSecret,
     costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;

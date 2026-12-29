@@ -72,7 +72,7 @@ const ROUTES = [
   ["school", "market", "station", "park"], ["school", "station", "market", "park"], ["school", "market", "park", "station"],
 ];
 // 비법은 정해 둔 차례에서 나온 것
-const LIKES = ["fancy", "bulk", "wheel", "settle", "rumor", "bigday", "ledger", "warm", "extra"];
+const LIKES = ["fancy", "bulk", "wheel", "settle", "rumor", "bigday", "ledger", "warm", "extra", "whole", "scout", "rough", "bulkorder", "double", "ticket"];
 const liked = (s) => LIKES.find((x) => s.offer.includes(x));
 const same = (route, price, order, stop) => ({
   name: `${route.map((p) => D.places[p].name).join("·")} / ${D.prices[price].name} / ${order.map((g) => D.goods[g].name).join("·")} / ${stop}일째까지`,
@@ -98,7 +98,7 @@ function lookAhead(s, ahead, score) {
       const v = R.best(PRICES.map((c) => R.preview(t, p, c)));
       const seats = {};
       for (const q of PLACES) seats[q] = q === p ? Math.max(0, t.seats[q] - use) : Math.min(D.seats.max, t.seats[q] + D.seats.rest);
-      go({ ...t, order: t.order && t.order.day === t.day ? null : t.order, day: t.day + 1, seats, money: t.money + v.gainMid, kept: 0, soldOut: v.mid >= v.stock }, depth - 1, sum + v.gainMid, first || [p, v.price]);
+      go({ ...t, waiting: { ...t.waiting, [p]: 0 }, order: t.order && t.order.day === t.day ? null : t.order, day: t.day + 1, seats, money: t.money + v.gainMid, kept: 0, soldOut: v.mid >= v.stock }, depth - 1, sum + v.gainMid, first || [p, v.price]);
     }
   })(s, Math.min(ahead, D.days - s.day + 1), 0, null);
   return score ? top : choice;
@@ -133,7 +133,7 @@ const planner = (ahead = 3, first = null) => ({
   // 가진 채로 남은 날의 보통 벌이가 가장 큰 것. 숫자로 안 보이는 것은 어림값
   secret(s) {
     if (first && s.day === 5) return first;
-    const guess = { ledger: 1.08, settle: 1.12, extra: 1.06, warm: 1.06, rumor: 1.15, wheel: 1.1 };
+    const guess = { double: 1.15, ticket: 1.12, bulkorder: 1.1, ledger: 1.08, settle: 1.12, extra: 1.06, warm: 1.06, rumor: 1.15, wheel: 1.1 };
     const worth = (id) => R.typicalGain({ ...s, secrets: [...s.secrets, id] }) * (guess[id] || 1);
     return s.offer.reduce((a, b) => (worth(b) > worth(a) ? b : a));
   },
@@ -164,6 +164,7 @@ const saved = (games) => mean(games.map((s) => s.money));
 const WHO = {
   pass: () => pass, anyhow: () => anyhow, clumsy: () => clumsy, normal: () => normal,
   same: (i) => SAMES[i], follow: (i) => FOLLOWS[i], plan: (ahead, first) => planner(ahead, first),
+  recipe: (id) => ({ ...planner(3, id), order: judgeOrder }),
   order: (kind, how) => ({ ...(kind === "plan" ? planner() : normal), order: ORDER[how] }),
 };
 const make = ([kind, ...args]) => WHO[kind](...args);
@@ -213,7 +214,7 @@ async function main() {
   const ORDERED = [["보통", "normal"], ["계획", "plan"]].flatMap(([n, k]) => Object.keys(ORDER).map((how) => [n, k, how]));
   const got = await runAll([
     ...names.map((x) => ({ who: people[x], n: N, from: SEED })),
-    ...ids.map((id) => ({ who: ["plan", 3, id], n: M, from: SEED + 50000, force: id, small: true })),
+    ...ids.map((id) => ({ who: ["recipe", id], n: M, from: SEED + 50000, force: id, small: true })),
     ...[1, 3].map((ahead) => ({ who: ["plan", ahead], n: M, from: SEED, small: true })),
     ...ORDERED.map(([, kind, how]) => ({ who: ["order", kind, how], n: M, from: SEED + 70000 })),
   ]);
@@ -283,7 +284,7 @@ async function main() {
   say("|---|---|---|");
   for (const [n, v] of by.sort((a, b) => b[1] - a[1])) say(`| ${n} | ${man(v)} | ${(v / avg).toFixed(2)} |`);
   say();
-  say("기획서: 142만~167만, 0.91~1.07.");
+  say("기획서: 평균의 ±10% 안. 단체 주문은 보고 고름.");
 
   say();
   say("## 앞을 보는 날 수");

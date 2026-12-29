@@ -63,7 +63,7 @@ test("자료 검사: 배율이 다 있고, 값이 0보다 크고, 이름이 겹�
   }
   const names = [D.places, D.news, D.goods, D.secrets, D.prices].flatMap((t) => Object.values(t).map((x) => x.name));
   assert.equal(new Set(names).size, names.length);
-  assert.deepEqual([R.PLACES.length, Object.keys(D.news).length, R.GOODS.length, Object.keys(D.secrets).length], [4, 8, 3, 9]);
+  assert.deepEqual([R.PLACES.length, Object.keys(D.news).length, R.GOODS.length, Object.keys(D.secrets).length], [4, 8, 3, 15]);
   for (const [id, x] of Object.entries(D.secrets)) if (x.not) assert.equal(D.secrets[x.not].not, id);
 });
 
@@ -251,7 +251,11 @@ test("기록: 복사한 글에서 같은 판이 다시 됨", () => {
 // 재미 관문에서 사람이 해 본 판
 const PLAYED = {"version":D.version,"seed":700427,"phase":"end","days":[{"place":"station","price":"fair","buys":["pan","lamp"]},{"place":"park","price":"fair","buys":["lamp"]},{"place":"market","price":"dear","buys":["pan"]},{"place":"school","price":"fair","buys":["lamp"]},{"place":"station","price":"fair","secret":"wheel","buys":["lamp"]},{"place":"market","price":"fair","buys":[]},{"place":"park","price":"dear","buys":["filling","pan"]},{"place":"school","price":"dear","buys":["pan","filling"]},{"place":"station","price":"fair","buys":[]},{"place":"park","price":"cheap","secret":"ledger","buys":[]},{"place":"market","price":"fair","buys":["filling","pan"]},{"place":"school","price":"fair","buys":[]},{"place":"station","price":"fair","buys":["lamp"]},{"place":"park","price":"cheap","buys":[]},{"place":"market","price":"cheap","secret":"bulk","buys":["filling"]},{"place":"school","price":"cheap","buys":[]},{"place":"station","price":"cheap","buys":["lamp"]},{"place":"park","price":"fair","buys":[]},{"place":"market","price":"cheap","buys":[]},{"place":"station","price":"fair","buys":[]}]};
 
-test("해 본 판: 262,440원, 경고는 여섯 밤, 가장 아까운 날은 16일째 재료비", () => {
+test("해 본 판: 262,440원, 경고는 여섯 밤, 가장 아까운 날은 16일째 재료비", (t) => {
+  // 비법이 아홉이던 때의 판이라 그때의 비법만 두고 되살린다
+  const later = Object.entries(D.secrets).slice(9);
+  for (const [id] of later) delete D.secrets[id];
+  t.after(() => Object.assign(D.secrets, Object.fromEntries(later)));
   const warned = {};
   const s = R.replay(PLAYED, (t) => {
     if (t.day > 1) {
@@ -349,4 +353,54 @@ test("돌아보기: 받은 주문을 못 지킨 날의 까닭", () => {
     }
   }
   assert.ok(found > 0);
+});
+
+test("새 비법: 소식통, 궂은날 장사, 도매 재료", () => {
+  const see = (secrets, news, p = "market") => R.preview(at(2, news, { secrets }), p, "fair");
+  assert.deepEqual([R.newsDays(at(2, "plain")), R.newsDays(at(2, "plain", { secrets: ["scout"] }))], [3, 4]);
+  assert.ok(Math.abs(see(["scout"], "plain").mean / see([], "plain").mean - 1.2) < 1e-9);
+  assert.ok(Math.abs(see(["rough"], "snow").mean - 22 * 1.5) < 1e-9); // 눈 오는 날 시장 0.7 → 1.5
+  assert.equal(see(["rough"], "fair").mean, see([], "fair").mean); // 장날 시장 2.4는 그대로
+  assert.equal(see(["rough", "bigday"], "snow").unit, 2000); // 대목 값은 원래 배율로
+  assert.deepEqual([see(["whole"], "plain").cost, see(["whole"], "plain", "school").cost], [336, 560]);
+});
+
+test("새 비법: 단골 세 봉지는 단골이 먼저 사고, 사람과 봉지를 따로 셈", () => {
+  const play = (guests, money) => {
+    const s = at(2, "plain", { secrets: ["double"], money, levels: levels(3, 0, 0) });
+    s.regulars.market = 5;
+    const v = R.preview(s, "market", "fair");
+    return [v, R.open(s, "market", "fair", guests)];
+  };
+  const [v, e] = play(25, 1e6); // 단골 5명 × 3 + 20명
+  assert.equal(v.stock, Math.min(48, v.high + 10));
+  assert.deepEqual([e.sold, e.away], [Math.min(35, v.stock), Math.max(0, 35 - v.stock)]);
+  const [, few] = play(25, 480 * 7); // 일곱 봉지: 단골 둘만 다 삼
+  assert.deepEqual([few.sold, few.away], [7, 23]);
+});
+
+test("새 비법: 번호표는 돌아간 손님이 다음에 그 자리에서 모두 다시 옴", () => {
+  const s = at(2, "plain", { secrets: ["ticket"] });
+  const e = R.open(s, "market", "fair", 40);
+  assert.equal(s.waiting.market, e.away);
+  R.nextDay(s);
+  R.open(s, "park", "fair", 5);
+  assert.equal(s.waiting.market, e.away);
+  R.nextDay(s);
+  const v = R.preview(s, "market", "fair");
+  assert.equal(v.mid, Math.round(v.mean + 1e-9) + s.regulars.market + e.away);
+  R.open(s, "market", "fair", 0);
+  assert.equal(s.waiting.market, 0);
+});
+
+test("새 비법: 단체 전문은 받을 돈 2배, 낼 돈 0", () => {
+  for (let i = 0; i < 50; i++) {
+    const plain = ordered(i).offerOrder, s = R.newGame(i);
+    s.secrets = ["bulkorder"];
+    R.open(s, "school", "fair");
+    R.nextDay(s);
+    R.open(s, "market", "fair");
+    assert.ok(Math.abs(s.offerOrder.pay - plain.pay * 2) <= 1000);
+    assert.equal(s.offerOrder.fine, 0);
+  }
 });

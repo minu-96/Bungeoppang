@@ -57,7 +57,7 @@
   }
 
   function news(from) {
-    const items = [0, 1, 2].filter((i) => i >= from && s.day + i <= D.days)
+    const items = [...T.when.keys()].slice(0, R.newsDays(s)).filter((i) => i >= from && s.day + i <= D.days)
       .map((i) => `<li class="${i ? "later" : ""}"><small>${T.when[i]}</small><b>${D.news[R.newsOf(s, s.day + i)].name}</b></li>`);
     const rush = s.day >= D.rush.from ? `<li class="rush later">${T.rush}</li>` : "";
     return items.length ? `<ul class="news">${items.join("")}${rush}</ul>` : "";
@@ -88,7 +88,7 @@
     const thousand = (n) => Math.round(n / 1000) * 1000;
     const cards = R.PLACES.map((p) => {
       const v = R.preview(s, p, ui.price), P = D.places[p];
-      const ahead = [0, 1, 2].filter((i) => s.day + i <= D.days).map((i) => `${T.when[i]} ×${D.news[R.newsOf(s, s.day + i)][p]}`).join(" · ");
+      const ahead = [...T.when.keys()].slice(0, R.newsDays(s)).filter((i) => s.day + i <= D.days).map((i) => `${T.when[i]} ×${R.newsRate(s, p, s.day + i)}`).join(" · ");
       return `<button class="card pick" data-place="${p}" ${pressed(ui.place === p)}>
         <span class="row"><span class="name">${P.name}</span><span class="soft">${ahead}</span></span>
         <span class="row"><span>${T.seats} <span class="seats">${"●".repeat(s.seats[p])}${"○".repeat(D.seats.max - s.seats[p])}</span></span>${s.order && s.order.place === p ? `<b class="tag">${s.order.day === s.day ? "" : `${T.when[s.order.day - s.day]} · `}${say(T.orderTag, { n: s.order.bags })}</b>` : ""}<span>${say(T.regular, { n: s.regulars[p] })}</span></span>

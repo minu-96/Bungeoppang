@@ -7,6 +7,21 @@ const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/M
 const [name = "DEV-000", W = 390, H = 844] = process.argv.slice(2);
 const root = path.join(__dirname, ".."), look = path.join(root, "docs/look");
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const R = require("../src/rules.js");
+// 5일째 밤에 그 비법을 고른 저장. 처음으로 그 비법이 나오는 씨앗을 찾는다
+function savedWith(id) {
+  for (let seed = 0; ; seed++) {
+    const s = R.newGame(seed);
+    while (s.phase !== "secret") {
+      const b = R.best(R.allOptions(s));
+      R.open(s, b.place, b.price);
+      if (s.phase === "night") R.nextDay(s);
+    }
+    if (!s.offer.includes(id)) continue;
+    R.takeSecret(s, id);
+    return JSON.stringify(R.toRecord(s));
+  }
+}
 const checks = [];
 const check = (what, ok, more = "") => checks.push(`${ok ? "통과" : "실패"}  ${what} ${more}`) && (ok || (process.exitCode = 1));
 
@@ -45,7 +60,15 @@ async function main() {
     await send("Emulation.setDeviceMetricsOverride", { width: +W, height: +H, deviceScaleFactor: 2, mobile: +W < 768 });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "Math.random = () => 0.002028;" }); // 늘 같은 씨앗
     const url = "file://" + path.join(root, "index.html");
-    const open = async () => (await send("Page.navigate", { url }), await wait(350));
+    const open = async () => {
+      await js("window.old = true"); // 새 화면이 다 열릴 때까지 기다린다
+      await send("Page.navigate", { url });
+      for (let i = 0; i < 200; i++) {
+        if (await js(`!window.old && document.readyState === "complete" && !!document.querySelector("#app > *")`).catch(() => false)) return;
+        await wait(25);
+      }
+      throw new Error("화면이 열리지 않음");
+    };
     const shot = async (n) => {
       const r = await send("Page.captureScreenshot", { format: "png" });
       fs.mkdirSync(look, { recursive: true });
@@ -61,7 +84,7 @@ async function main() {
     const text = (sel) => js(`document.querySelector(${JSON.stringify(sel)})?.innerText || ""`);
     let wide = 0, tall = [], small = 1e9;
     const measure = async (what) => {
-      const m = await js(`({x:document.documentElement.scrollWidth-innerWidth,y:document.documentElement.scrollHeight-innerHeight,cut:[...document.querySelectorAll(".hud,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth).length,b:Math.min(...[...document.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height))})`);
+      const m = await js(`({x:document.documentElement.scrollWidth-innerWidth,y:document.documentElement.scrollHeight-innerHeight,cut:[...document.querySelectorAll(".hud,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth).length+[...document.querySelectorAll('.card .row')].filter(e=>e.getBoundingClientRect().height>30).length,b:Math.min(...[...document.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height))})`);
       wide = Math.max(wide, m.x, m.cut);
       if (m.y > 0) tall.push(`${what} +${m.y}`);
       small = Math.min(small, m.b);
@@ -107,7 +130,7 @@ async function main() {
       if (day === 6) await shot("S2");
       await measure(`${day}일째 밤`);
       if (day < 16) for (const g of ["pan", "lamp", "filling"]) {
-        const ok = await js(`(()=>{const b=document.querySelector("[data-buy=${g}]");if(!b||b.disabled)return false;const n=x=>+x.replace(/[^\\d]/g,"");const need=document.querySelector(".rent").innerText;return n(document.querySelectorAll(".hud b")[1].innerText)-n(b.innerText)>n(need.split("자릿세")[1])*${day % 5 === 0 ? 0 : 0.5}+20000})()`);
+        const ok = await js(`(()=>{const b=document.querySelector("[data-buy=${g}]");if(!b||b.disabled)return false;const n=x=>+x.replace(/[^\\d]/g,"");const need=document.querySelector(".rent").innerText;return n(document.querySelectorAll(".hud b")[1].innerText)-n(b.innerText)>n(need.split("자릿세")[1])*${day % 5 === 0 ? 0 : day < 6 ? 0.5 : 0.8}+20000})()`);
         if (ok) await tap(`[data-buy=${g}]`);
       }
       if (day === 2 && (await has("[data-do=undo]"))) {
@@ -172,6 +195,15 @@ async function main() {
     await shot("S4b");
     await measure("진 결과");
     check("진 판도 까닭과 함께 끝남", /모자랐다/.test(await text(".end")), await text(".end .warn"));
+    // 소식통이 있으면 글피까지 보인다
+    await js(`localStorage.setItem("bungeo.save", ${JSON.stringify(savedWith("scout"))})`);
+    await open();
+    await tap("[data-do=resume]");
+    await tap("[data-do=next]");
+    await tap("[data-place=station]");
+    await shot("S1s");
+    await measure("소식통");
+    check("소식통이면 소식 넷과 배율 넷", (await js(`document.querySelectorAll(".news li").length`)) === 4 && /글피 ×/.test(await text("[data-place=park]")) && (await seen()));
     check("가로로 넘치거나 잘린 곳 없음", wide <= 0, wide + "");
     check("콘솔 오류 0개", errors.length === 0, errors.join(" / "));
     console.log(checks.join("\n"));

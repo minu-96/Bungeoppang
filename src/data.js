@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const DATA = {
-    version: 2, // 저장과 기록의 판 번호. 규칙이나 숫자가 바뀌면 올린다
+    version: 3, // 저장과 기록의 판 번호. 규칙이나 숫자가 바뀌면 올린다
 
     days: 20,
     startMoney: 30000,
@@ -57,6 +57,12 @@
       warm: { name: "보온통", kind: "장사꾼", line: "남은 것을 다음 날 그대로 팖(그만큼 덜 구움). 굽는 양 +6", keepLeft: true, panPlus: 6, not: "extra" },
       bulk: { name: "중고 틀", kind: "장사꾼", line: "틀 값 30% 할인. 손님 +15%", panCost: 0.7, guests: 1.15 },
       fancy: { name: "고급 팥", kind: "장사꾼", line: "값 +20%, 손님 -25%", price: 1.2, guests: 0.75 },
+      scout: { name: "소식통", kind: "떠돌이", line: "글피 소식까지 보임. 손님 +20%", newsAhead: 1, guests: 1.2 },
+      rough: { name: "궂은날 장사", kind: "떠돌이", line: "소식 배율이 1.5보다 낮은 자리도 1.5로 침('대목 값'은 원래 배율로 봄)", floorNews: 1.5 },
+      double: { name: "단골 세 봉지", kind: "터줏대감", line: "단골이 한 사람에 세 봉지씩 삼", regularBags: 3 },
+      ticket: { name: "번호표", kind: "터줏대감", line: "못 사고 돌아간 손님이 다음에 그 자리에 설 때 모두 다시 옴", comeBack: true },
+      bulkorder: { name: "단체 전문", kind: "장사꾼", line: "단체 주문의 값 2배. 못 지켜도 돈을 내지 않음", orderPay: 2, orderFine: 0 },
+      whole: { name: "도매 재료", kind: "장사꾼", line: "재료비 -30%", cost: 0.7 },
     },
     secretChoices: 3,
 
@@ -87,7 +93,7 @@
       rentShort: "{day}일째 자릿세까지 {n}원 모자람",
       rentReady: "{day}일째 자릿세 {n}원",
       rush: "대목",
-      when: ["오늘", "내일", "모레"],
+      when: ["오늘", "내일", "모레", "글피"],
       seats: "손님",
       regular: "단골 {n}",
       forecast: "손님 {guests}명 · {stock}봉지 · {money}원 남음",
