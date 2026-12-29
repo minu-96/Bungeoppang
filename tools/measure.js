@@ -1,6 +1,8 @@
 // 사람 일곱을 흉내 내 돌려 잰다. 규칙과 숫자는 건드리지 않는다.
 // node tools/measure.js [판 수=400]
 "use strict";
+const os = require("node:os");
+const { Worker, isMainThread, parentPort } = require("node:worker_threads");
 const R = require("../src/rules.js");
 const { D, PLACES, PRICES, GOODS } = R;
 const N = Number(process.argv[2]) || 400;
@@ -151,16 +153,60 @@ const middle = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const share = (games, f) => (100 * games.filter(f).length) / games.length;
 const saved = (games) => mean(games.map((s) => s.money));
 
-// 넓게 추리고, 위의 10개만 다른 씨앗으로 다시 잰다
-function winner(list) {
-  const rough = list.map((w) => [saved(run(w, 30, 1)), w]).sort((a, b) => b[0] - a[0]).slice(0, 10);
-  return rough.map(([, w]) => [saved(run(w, 200, 5000)), w]).sort((a, b) => b[0] - a[0])[0][1];
+// ── 여러 코어에서 나눠 돌리기. 일감은 { who, n, from, force }, who는 이름과 번호 ──
+const WHO = {
+  pass: () => pass, anyhow: () => anyhow, clumsy: () => clumsy, normal: () => normal,
+  same: (i) => SAMES[i], follow: (i) => FOLLOWS[i], plan: (ahead, first) => planner(ahead, first),
+};
+const make = ([kind, ...args]) => WHO[kind](...args);
+
+function runAll(jobs) {
+  const pieces = [];
+  jobs.forEach((job, at) => {
+    for (let k = 0; k < job.n; k += 50) pieces.push({ ...job, at, from: job.from + k, n: Math.min(50, job.n - k), k });
+  });
+  const out = jobs.map(() => []);
+  const crew = Math.max(1, Math.min(8, os.cpus().length - 2));
+  let next = 0;
+  return Promise.all(Array.from({ length: crew }, () => new Promise((done, fail) => {
+    const w = new Worker(__filename);
+    const feed = () => (next < pieces.length ? w.postMessage(pieces[next++]) : w.terminate().then(done));
+    w.on("message", ({ at, k, games }) => {
+      games.forEach((g, i) => (out[at][k + i] = g));
+      feed();
+    });
+    w.on("error", fail);
+    feed();
+  }))).then(() => out);
+}
+if (!isMainThread) {
+  parentPort.on("message", ({ who, n, from, force, at, k, small }) => {
+    const games = run(make(who), n, from, force).map((s) => (small ? { money: s.money } : s));
+    parentPort.postMessage({ at, k, games });
+  });
 }
 
-function main() {
+// 넓게 추리고, 위의 10개만 다른 씨앗으로 다시 잰다
+async function winner(kind, count) {
+  const score = async (list, n, from) => {
+    const got = await runAll(list.map((i) => ({ who: [kind, i], n, from, small: true })));
+    return got.map((g, x) => [saved(g), list[x]]).sort((a, b) => b[0] - a[0]);
+  };
+  const rough = await score(Array.from({ length: count }, (_, i) => i), 30, 1);
+  return (await score(rough.slice(0, 10).map((x) => x[1]), 200, 5000))[0][1];
+}
+
+async function main() {
   const began = Date.now();
-  const bestSame = winner(SAMES), bestFollow = winner(FOLLOWS);
-  const people = { "넘기기만": pass, "아무렇게나": anyhow, "늘 같은 방법": bestSame, "서툼": clumsy, "보통": normal, "소식만": bestFollow, "계획": planner() };
+  const iSame = await winner("same", SAMES.length), iFollow = await winner("follow", FOLLOWS.length);
+  const bestSame = SAMES[iSame], bestFollow = FOLLOWS[iFollow];
+  const people = { "넘기기만": ["pass"], "아무렇게나": ["anyhow"], "늘 같은 방법": ["same", iSame], "서툼": ["clumsy"], "보통": ["normal"], "소식만": ["follow", iFollow], "계획": ["plan", 3] };
+  const M = Math.max(50, Math.round(N / 2)), ids = Object.keys(D.secrets), names = Object.keys(people);
+  const got = await runAll([
+    ...names.map((x) => ({ who: people[x], n: N, from: SEED })),
+    ...ids.map((id) => ({ who: ["plan", 3, id], n: M, from: SEED + 50000, force: id, small: true })),
+    ...[1, 3].map((ahead) => ({ who: ["plan", ahead], n: M, from: SEED, small: true })),
+  ]);
   const out = [];
   const say = (x = "") => out.push(x);
   const man = (x) => Math.round(x / 10000), pct = (x) => Math.round(x);
@@ -172,8 +218,8 @@ function main() {
   say();
   say("| 사람 | 겨울을 남 | 40만 | 80만 | 남긴 돈(가운데, 만) | 남긴 돈(평균, 만) | |");
   say("|---|---|---|---|---|---|---|");
-  for (const [name, who] of Object.entries(people)) {
-    const g = (games[name] = run(who));
+  for (const [i, name] of names.entries()) {
+    const g = (games[name] = got[i]);
     const v = [share(g, (s) => s.end !== "failed"), share(g, (s) => s.money >= 400000), share(g, (s) => s.money >= 800000)];
     const p = PLAN[name], far = v.some((x, i) => Math.abs(x - p[i]) > 10);
     say(`| ${name} | ${v.map((x, i) => `${pct(x)}% (${p[i]})`).join(" | ")} | ${man(middle(g.map((s) => s.money)))} (${p[3]}) | ${man(saved(g))} | ${far ? "다름" : ""} |`);
@@ -221,8 +267,7 @@ function main() {
   say();
   say("## 첫 비법에 따른 남긴 돈 (계획하는 사람)");
   say();
-  const M = Math.max(50, Math.round(N / 2));
-  const by = Object.keys(D.secrets).map((id) => [D.secrets[id].name, saved(run(planner(3, id), M, SEED + 50000, id))]);
+  const by = ids.map((id, i) => [D.secrets[id].name, saved(got[names.length + i])]);
   const avg = mean(by.map((x) => x[1]));
   say(`| 비법 | 남긴 돈 (만, ${M}판) | 평균 = 1.0 |`);
   say("|---|---|---|");
@@ -233,11 +278,11 @@ function main() {
   say();
   say("## 앞을 보는 날 수");
   say();
-  say(`- 오늘만: ${man(saved(run(planner(1), M)))}만, 모레까지: ${man(saved(run(planner(3), M)))}만 (기획서: 140만, 156만)`);
+  say(`- 오늘만: ${man(saved(got.at(-2)))}만, 모레까지: ${man(saved(got.at(-1)))}만 (기획서: 140만, 156만)`);
   say();
   say(`걸린 시간 ${((Date.now() - began) / 1000).toFixed(0)}초`);
   console.log(out.join("\n"));
 }
 
-if (require.main === module) main();
+if (isMainThread && require.main === module) main();
 module.exports = { run, play, planner, normal, clumsy, SAMES, FOLLOWS };
