@@ -1,0 +1,197 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const D = require("../src/data.js");
+const R = require("../src/rules.js");
+
+function at(day, news, over) {
+  const s = R.newGame("시험");
+  s.day = day;
+  s.news[day - 1] = news;
+  return Object.assign(s, over);
+}
+const levels = (pan, filling, lamp) => ({ pan, filling, lamp });
+const example1 = () => {
+  const s = at(6, "snow", { money: 50000, levels: levels(3, 1, 2) });
+  s.seats.park = 4;
+  s.regulars.park = 6;
+  return s;
+};
+const example2 = () => {
+  const s = at(17, "cold", { money: 200000, levels: levels(4, 3, 4), secrets: ["fancy", "ledger"] });
+  s.seats.school = 3;
+  s.regulars.school = 12;
+  return s;
+};
+
+test("검산 예 1: 6일째 눈, 공원, 제값", () => {
+  const s = example1();
+  const v = R.preview(s, "park", "fair");
+  assert.deepEqual([v.low, v.high, v.unit, v.bake, v.mid], [41, 88, 2600, 48, 64]);
+  R.open(s, "park", "fair", v.mid);
+  assert.deepEqual([s.money, s.regulars.park, s.seats.park], [136400, 4, 0]);
+});
+
+test("검산 예 1의 싸게와 비싸게", () => {
+  const cheap = R.preview(example1(), "park", "cheap"), dear = R.preview(example1(), "park", "dear");
+  assert.deepEqual([cheap.low, cheap.high, cheap.unit], [55, 121, 2400]);
+  assert.deepEqual([dear.low, dear.high, dear.unit], [27, 55, 3200]);
+});
+
+test("검산 예 2: 17일째 한파, 학교 앞, 싸게", () => {
+  const s = example2();
+  const v = R.preview(s, "school", "cheap");
+  assert.deepEqual([v.low, v.high, v.unit, v.bake, v.mid], [69, 89, 2600, 60, 79]);
+  R.open(s, "school", "cheap", v.mid);
+  assert.deepEqual([s.money, s.regulars.school, s.seats.school], [308000, 9, 0]);
+});
+
+test("기획서의 미리 보기 보기: 첫날 시장 제값 20~24명 24봉지", () => {
+  const v = R.preview(at(1, "plain"), "market", "fair");
+  assert.deepEqual([v.low, v.high, v.bake], [20, 24, 24]);
+  assert.equal(Math.floor(v.gainLow / 1000), 28);
+  assert.equal(Math.floor(v.gainHigh / 1000), 36);
+});
+
+test("자료 검사: 배율이 다 있고, 값이 0보다 크고, 이름이 겹치지 않음", () => {
+  for (const n of Object.values(D.news)) for (const p of R.PLACES) assert.ok(n[p] > 0, n.name + p);
+  for (const p of Object.values(D.places)) for (const k of ["guests", "price", "cost", "spread", "regular"]) assert.ok(p[k] > 0);
+  for (const g of Object.values(D.goods)) {
+    assert.equal(g.steps.length, 7);
+    assert.equal(g.costs.length, 6);
+    g.costs.forEach((c, i) => c > 0 && i && assert.ok(c > g.costs[i - 1]));
+  }
+  const names = [D.places, D.news, D.goods, D.secrets, D.prices].flatMap((t) => Object.values(t).map((x) => x.name));
+  assert.equal(new Set(names).size, names.length);
+  assert.deepEqual([R.PLACES.length, Object.keys(D.news).length, R.GOODS.length, Object.keys(D.secrets).length], [4, 8, 3, 9]);
+  for (const [id, x] of Object.entries(D.secrets)) if (x.not) assert.equal(D.secrets[x.not].not, id);
+});
+
+test("소식: 같은 씨앗이면 같고, 평소 아닌 것이 이어지지 않고, 대목에는 평소가 없음", () => {
+  let plain = 0;
+  for (let i = 0; i < 2000; i++) {
+    const n = R.makeNews(i);
+    assert.deepEqual(n, R.makeNews(i));
+    n.forEach((x, d) => {
+      if (d && x !== "plain") assert.notEqual(x, n[d - 1]);
+      if (d >= 15) assert.notEqual(x, "plain");
+      else if (x === "plain") plain++;
+    });
+  }
+  assert.ok(Math.abs(plain / 30000 - 0.25) < 0.01, plain / 30000);
+});
+
+test("손님은 늘 보여 준 폭 안", () => {
+  for (let i = 0; i < 3000; i++) {
+    const s = R.newGame(i), p = R.PLACES[i % 4], c = R.PRICES[i % 3], v = R.preview(s, p, c), e = R.open(s, p, c);
+    assert.ok(e.guests >= v.low && e.guests <= v.high);
+  }
+});
+
+test("자릿세: 외상은 한 번, 1.3배, 밑천 1만 원. 외상을 져도 비법을 고름", () => {
+  const s = at(5, "plain", { money: 0 });
+  R.open(s, "market", "fair");
+  const r = s.log[0].rent;
+  assert.deepEqual([r.short, r.credit, s.money, s.phase, s.offer.length], [40000, 52000, 10000, "secret", 3]);
+  R.takeSecret(s, s.offer[0]);
+  R.nextDay(s);
+  assert.equal(R.rentDue(s), 142000);
+  s.day = 10;
+  s.money = 0;
+  R.open(s, "market", "fair");
+  assert.deepEqual([s.phase, s.end], ["end", "failed"]);
+});
+
+test("자릿세: 마지막에는 외상이 없고, 남긴 돈으로 끝 이름이 정해짐", () => {
+  const end = (money) => {
+    const s = at(20, "cold", { money });
+    s.seats.market = 0;
+    R.open(s, "market", "fair", 0);
+    return s.end;
+  };
+  assert.deepEqual([419999, 420000, 820000, 1220000].map(end), ["failed", "done", "warm", "shop"]);
+});
+
+test("비법: 넉살, 덤, 보온통, 단골 장부, 중고 틀, 없어서 못 파는 집, 새 얼굴, 대목 값", () => {
+  let s = at(2, "plain", { secrets: ["settle"] });
+  R.open(s, "market", "fair");
+  assert.equal(s.seats.market, 2);
+
+  s = at(2, "plain", { secrets: ["extra"] });
+  let e = R.open(s, "market", "dear", 5);
+  assert.equal(s.regulars.market, e.left * 2);
+
+  s = at(2, "plain", { secrets: ["warm"], levels: levels(0, 0, 2) });
+  assert.equal(R.preview(s, "market", "fair").bake, 30);
+  e = R.open(s, "market", "fair", 20);
+  assert.equal(s.kept, 10);
+  R.nextDay(s);
+  s.news[2] = "plain";
+  assert.deepEqual([R.preview(s, "school", "fair").bake, R.preview(s, "school", "fair").stock], [20, 30]);
+
+  s = at(2, "plain", { secrets: ["ledger"] });
+  s.regulars.park = 10;
+  R.open(s, "market", "fair", 20);
+  assert.deepEqual([s.regulars.park, s.regulars.market], [10, 9]);
+
+  s = at(2, "plain", { secrets: ["bulk"] });
+  assert.equal(R.costOf(s, "pan"), 18000);
+
+  const mean = (o, p = "station") => R.preview(at(2, "train", o), p, "fair");
+  assert.ok(Math.abs(mean({ secrets: ["rumor"], soldOut: true }).mean / mean({}).mean - 1.5) < 1e-9);
+  assert.ok(Math.abs(mean({ secrets: ["wheel"] }).mean / mean({}).mean - 1.65) < 1e-9);
+  assert.equal(mean({ secrets: ["bigday"] }).unit, 2900);
+  assert.equal(mean({ secrets: ["bigday"] }, "market").unit, 2000);
+});
+
+test("보온통과 덤은 함께 나오지 않고, 가진 비법은 다시 나오지 않음", () => {
+  for (let i = 0; i < 500; i++) {
+    const s = at(5, "plain", { seed: i, money: 90000, secrets: ["warm", "bulk"] });
+    R.open(s, "market", "fair");
+    assert.equal(new Set(s.offer).size, 3);
+    for (const x of ["extra", "warm", "bulk"]) assert.ok(!s.offer.includes(x));
+  }
+});
+
+test("밤: 사고 무르면 그대로, 6단계에서 멈춤", () => {
+  const s = at(2, "plain");
+  R.open(s, "market", "fair");
+  s.money = 1e7;
+  const was = JSON.stringify(s);
+  R.buy(s, "pan");
+  R.buy(s, "lamp");
+  R.undoBuy(s);
+  R.undoBuy(s);
+  assert.equal(JSON.stringify(s), was);
+  for (let i = 0; i < 6; i++) R.buy(s, "pan");
+  assert.equal(R.canBuy(s, "pan"), false);
+});
+
+// 정해진 차례로 끝까지. 날마다 저장했다 이어도 같아야 한다
+function playThrough(seed, reload) {
+  let s = R.newGame(seed);
+  while (s.phase !== "end") {
+    if (reload) s = JSON.parse(JSON.stringify(s));
+    if (s.phase === "morning") {
+      const b = R.best(R.allOptions(s));
+      R.open(s, b.place, b.price);
+    } else if (s.phase === "secret") R.takeSecret(s, s.offer[0]);
+    else {
+      const g = R.GOODS[s.day % 3];
+      if (R.canBuy(s, g) && s.money - R.costOf(s, g) > 20000) R.buy(s, g);
+      R.nextDay(s);
+    }
+    assert.ok(s.money >= 0);
+  }
+  return s;
+}
+
+test("스무 날이 끝까지 돌아가고, 저장했다 이어도 같음", () => {
+  let full = 0;
+  for (let i = 0; i < 200; i++) {
+    const a = playThrough(i, false);
+    assert.deepEqual(a, playThrough(i, true));
+    if (a.day === 20) full++;
+  }
+  assert.ok(full > 0);
+});

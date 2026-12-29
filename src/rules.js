@@ -1,0 +1,243 @@
+// 규칙. 화면을 모른다. 무작위는 판의 씨앗에서만 나온다.
+(function (root) {
+  "use strict";
+  const D = typeof module !== "undefined" && module.exports ? require("./data.js") : root.BungeoData;
+  const PLACES = Object.keys(D.places);
+  const PRICES = Object.keys(D.prices);
+  const GOODS = Object.keys(D.goods);
+
+  const round = (x, unit = 1) => Math.round(x / unit + 1e-9) * unit;
+  const cut = (x) => Math.floor(x + 1e-9);
+
+  // 씨앗, 줄기 이름, 날로 정해지는 무작위. 줄기가 달라 서로 영향을 주지 않는다
+  function stream(seed, name, day) {
+    let h = 2166136261;
+    for (const c of `${seed}|${name}|${day}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return () => {
+      h = (h + 0x6d2b79f5) | 0;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function makeNews(seed) {
+    const r = stream(seed, "news", 0);
+    const special = Object.keys(D.news).filter((n) => n !== "plain");
+    const out = [];
+    for (let day = 1; day <= D.days; day++) {
+      if (day < D.rush.from && r() < D.plainChance) out.push("plain");
+      else {
+        const can = special.filter((n) => n !== out[out.length - 1]);
+        out.push(can[Math.floor(r() * can.length)]);
+      }
+    }
+    return out;
+  }
+
+  const each = (keys, f) => Object.fromEntries(keys.map((k) => [k, f(k)]));
+
+  function newGame(seed) {
+    return {
+      version: D.version, seed, day: 1, phase: "morning", // morning → (secret) → night → morning … → end
+      money: D.startMoney,
+      levels: each(GOODS, () => 0),
+      seats: each(PLACES, () => D.seats.max),
+      regulars: each(PLACES, () => 0),
+      secrets: [], offer: [],
+      news: makeNews(seed),
+      kept: 0, // 보온통에 남은 봉지
+      soldOut: false, // 어제 하나도 남기지 않았는지
+      credits: 0, debt: 0,
+      log: [], bought: [], end: null,
+    };
+  }
+
+  const having = (s, key) => s.secrets.map((id) => D.secrets[id]).filter((x) => x[key] !== undefined);
+  const times = (s, key) => having(s, key).reduce((a, x) => a * x[key], 1);
+  const newsOf = (s, day = s.day) => s.news[day - 1];
+  const step = (s, g) => D.goods[g].steps[s.levels[g]];
+  const panSize = (s) => step(s, "pan") + having(s, "panPlus").reduce((a, x) => a + x.panPlus, 0);
+
+  // 고르기 전에 보이는 것. 판을 바꾸지 않는다
+  function preview(s, place, price) {
+    const P = D.places[place], V = D.prices[price];
+    const news = D.news[newsOf(s)][place];
+    let mean = P.guests * news * step(s, "lamp") * (s.seats[place] / D.seats.max) * V.guests * times(s, "guests");
+    for (const x of having(s, "freshGuests")) if (s.seats[place] >= x.freshSeats) mean *= x.freshGuests;
+    if (s.soldOut) mean *= times(s, "soldOutGuests");
+    if (s.day >= D.rush.from) mean *= D.rush.guests;
+
+    let unit = step(s, "filling") * P.price * V.price * times(s, "price");
+    for (const x of having(s, "bigPrice")) if (news >= x.bigNews) unit *= x.bigPrice;
+    unit = round(unit, 100);
+
+    const reg = s.regulars[place];
+    const low = round(mean * (1 - P.spread)) + reg;
+    const high = round(mean * (1 + P.spread)) + reg;
+    const mid = round(mean) + reg;
+    const cost = D.baseCost * P.cost;
+    const bake = Math.max(0, Math.min(Math.min(panSize(s), high) - s.kept, Math.floor(s.money / cost)));
+    const stock = s.kept + bake;
+    const gain = (guests) => Math.min(guests, stock) * unit - bake * cost;
+    return { place, price, mean, unit, low, high, mid, bake, stock, cost, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
+  }
+
+  // 장사. guests를 주면 흔들림 대신 그 손님 수를 쓴다(시험용)
+  function open(s, place, price, guests) {
+    if (s.phase !== "morning") throw new Error("아침이 아님");
+    const v = preview(s, place, price);
+    const P = D.places[place], V = D.prices[price];
+    if (guests === undefined) {
+      const shake = (stream(s.seed, "guests", s.day)() * 2 - 1) * P.spread;
+      guests = round(v.mean * (1 + shake)) + s.regulars[place];
+    }
+    s.money -= v.bake * v.cost; // ① 재료비 ② 손님
+    const sold = Math.min(guests, v.stock), away = guests - sold, left = v.stock - sold;
+    s.money += sold * v.unit; // ③
+
+    const before = s.regulars[place];
+    let reg = before; // ④
+    if (away > 0) reg = cut(reg * D.regular.turnedAway);
+    else reg += round((guests - before) * Math.min(1, P.regular * V.regular * times(s, "newRegular")));
+    reg = Math.min(reg, D.regular.max);
+    reg = cut(reg * V.keep); // ⑤
+    for (const x of having(s, "leftRegular")) reg += left * x.leftRegular; // ⑥
+    s.regulars[place] = Math.min(reg, D.regular.max);
+    const keepAway = having(s, "keepAway").length > 0;
+    for (const p of PLACES) if (p !== place && !keepAway) s.regulars[p] = cut(s.regulars[p] * D.regular.away); // ⑦
+
+    const use = having(s, "seatUse").reduce((a, x) => Math.min(a, x.seatUse), D.seats.use); // ⑧
+    for (const p of PLACES) {
+      s.seats[p] = p === place ? Math.max(0, s.seats[p] - use) : Math.min(D.seats.max, s.seats[p] + D.seats.rest);
+    }
+    s.kept = having(s, "keepLeft").length ? left : 0;
+    s.soldOut = left === 0;
+
+    const entry = {
+      day: s.day, news: newsOf(s), place, price, guests, unit: v.unit, bake: v.bake, sold, away, left,
+      earned: sold * v.unit, paid: v.bake * v.cost, regular: s.regulars[place] - before, buys: [],
+    };
+    entry.gain = entry.earned - entry.paid;
+    s.log.push(entry);
+    s.bought = [];
+    if (s.day % D.rent.every === 0) payRent(s, entry);
+    else s.phase = "night";
+    return entry;
+  }
+
+  const nextRentDay = (s) => Math.ceil(s.day / D.rent.every) * D.rent.every;
+  const rentDue = (s) => D.rent.amounts[nextRentDay(s) / D.rent.every - 1] + s.debt;
+
+  function payRent(s, entry) {
+    const due = rentDue(s), last = s.day === D.days, had = s.money;
+    entry.rent = { due, had, short: Math.max(0, due - had), credit: 0, filled: false };
+    if (had >= due) {
+      s.money -= due;
+      s.debt = 0;
+    } else if (!last && s.credits < D.rent.credits) {
+      s.credits++;
+      s.debt = entry.rent.credit = round((due - had) * D.rent.creditRate, 1000);
+      s.money = 0;
+    } else {
+      s.money = 0;
+      finish(s, D.failed.id);
+      return;
+    }
+    if (last) {
+      finish(s, D.ends.find((e) => s.money >= e.from).id);
+      return;
+    }
+    if (s.money < D.rent.floor) {
+      s.money = D.rent.floor;
+      entry.rent.filled = true;
+    }
+    s.offer = drawSecrets(s);
+    s.phase = "secret";
+  }
+
+  function finish(s, id) {
+    s.phase = "end";
+    s.end = id;
+  }
+
+  function drawSecrets(s) {
+    const r = stream(s.seed, "secrets", s.day);
+    const can = Object.keys(D.secrets).filter((id) => !s.secrets.includes(id) && !s.secrets.some((h) => D.secrets[h].not === id));
+    const out = [];
+    while (out.length < D.secretChoices && can.length) out.push(can.splice(Math.floor(r() * can.length), 1)[0]);
+    return out;
+  }
+
+  function takeSecret(s, id) {
+    if (s.phase !== "secret" || !s.offer.includes(id)) throw new Error("고를 수 없는 비법: " + id);
+    s.secrets.push(id);
+    s.log[s.log.length - 1].secret = id;
+    s.offer = [];
+    s.phase = "night";
+  }
+
+  function costOf(s, g) {
+    const base = D.goods[g].costs[s.levels[g]];
+    if (base === undefined) return null; // 다 키움
+    return g === "pan" && having(s, "panCost").length ? round(base * times(s, "panCost"), 1000) : base;
+  }
+
+  const canBuy = (s, g) => s.phase === "night" && costOf(s, g) !== null && s.money >= costOf(s, g);
+
+  function buy(s, g) {
+    if (!canBuy(s, g)) throw new Error("살 수 없음: " + g);
+    const cost = costOf(s, g);
+    s.money -= cost;
+    s.levels[g]++;
+    s.bought.push({ g, cost });
+    s.log[s.log.length - 1].buys.push(g);
+  }
+
+  function undoBuy(s) {
+    if (s.phase !== "night" || !s.bought.length) return false;
+    const { g, cost } = s.bought.pop();
+    s.money += cost;
+    s.levels[g]--;
+    s.log[s.log.length - 1].buys.pop();
+    return true;
+  }
+
+  function nextDay(s) {
+    if (s.phase !== "night") throw new Error("밤이 아님");
+    s.bought = [];
+    s.day++;
+    s.phase = "morning";
+  }
+
+  // 남은 돈으로 틀을 다 채워 굽지 못할 수 있는지
+  const mayRunShort = (s) => s.money < panSize(s) * D.baseCost;
+
+  const allOptions = (s) => PLACES.flatMap((p) => PRICES.map((v) => preview(s, p, v)));
+  const best = (list) => list.reduce((a, b) => (b.gainMid > a.gainMid ? b : a));
+
+  // 며칠이면 본전인지. 보통 날(모든 자리 4칸, 소식은 나오는 비율대로)의 가장 좋은 벌이가 얼마나 느는지로 셈한다
+  function typicalGain(s) {
+    const t = { ...s, day: Math.min(s.day + 1, D.days), seats: each(PLACES, () => D.seats.max - 1), money: 1e9, kept: 0, soldOut: false };
+    const plain = t.day < D.rush.from ? D.plainChance : 0;
+    const names = Object.keys(D.news);
+    return names.reduce((sum, n) => {
+      const w = n === "plain" ? plain : (1 - plain) / (names.length - 1);
+      return w ? sum + w * best(allOptions({ ...t, news: Array(D.days).fill(n) })).gainMid : sum;
+    }, 0);
+  }
+
+  function payback(s, g) {
+    const cost = costOf(s, g);
+    if (cost === null) return null;
+    const more = typicalGain({ ...s, levels: { ...s.levels, [g]: s.levels[g] + 1 } }) - typicalGain(s);
+    return more > 0 ? Math.ceil(cost / more) : null;
+  }
+
+  const API = {
+    D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
+    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step,
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = API;
+  else root.BungeoRules = API;
+})(typeof globalThis !== "undefined" ? globalThis : this);
