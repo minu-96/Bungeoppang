@@ -22,6 +22,7 @@ function savedWith(id) {
     return JSON.stringify(R.toRecord(s));
   }
 }
+const TEXT = Number(process.env.TEXT || 100); // 브라우저 글자 크기 %
 const checks = [];
 const check = (what, ok, more = "") => checks.push(`${ok ? "통과" : "실패"}  ${what} ${more}`) && (ok || (process.exitCode = 1));
 
@@ -59,6 +60,7 @@ async function main() {
     for (const d of ["Page", "Runtime", "Log"]) await send(d + ".enable");
     await send("Emulation.setDeviceMetricsOverride", { width: +W, height: +H, deviceScaleFactor: 2, mobile: +W < 768 });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "Math.random = () => 0.002028;" }); // 늘 같은 씨앗
+    if (TEXT !== 100) await send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = "${TEXT}%"));` });
     const url = "file://" + path.join(root, "index.html");
     const open = async () => {
       await js("window.old = true"); // 새 화면이 다 열릴 때까지 기다린다
@@ -72,7 +74,7 @@ async function main() {
     const shot = async (n) => {
       const r = await send("Page.captureScreenshot", { format: "png" });
       fs.mkdirSync(look, { recursive: true });
-      fs.writeFileSync(path.join(look, `${n}_${name}${+W === 390 && +H === 844 ? "" : `_${W}x${H}`}_after.png`), Buffer.from(r.result.data, "base64"));
+      fs.writeFileSync(path.join(look, `${n}_${name}${+W === 390 && +H === 844 && TEXT === 100 ? "" : `_${W}x${H}${TEXT === 100 ? "" : "_" + TEXT}`}_after.png`), Buffer.from(r.result.data, "base64"));
     };
     // 화면에 보이는 그 자리를 마우스로 누른다. 가려져 있으면 실패
     const tap = async (sel) => {
@@ -82,10 +84,12 @@ async function main() {
     };
     const has = (sel) => js(`!!document.querySelector(${JSON.stringify(sel)})`);
     const text = (sel) => js(`document.querySelector(${JSON.stringify(sel)})?.innerText || ""`);
+    const where = [];
     let wide = 0, tall = [], small = 1e9;
     const measure = async (what) => {
-      const m = await js(`({x:document.documentElement.scrollWidth-innerWidth,y:document.documentElement.scrollHeight-innerHeight,cut:[...document.querySelectorAll(".hud,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth).length+[...document.querySelectorAll('.card .row')].filter(e=>e.getBoundingClientRect().height>30).length,b:Math.min(...[...document.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height))})`);
+      const m = await js(`({x:document.documentElement.scrollWidth-innerWidth,y:document.documentElement.scrollHeight-innerHeight,cut:[...document.querySelectorAll(".hud,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth).length+[...document.querySelectorAll('.card .row')].filter(e=>${TEXT}===100&&e.getBoundingClientRect().height>30).length+(${TEXT}===100&&document.querySelector(".hud")?.getBoundingClientRect().height>30?1:0),b:Math.min(...[...document.querySelectorAll("button, .menu summary")].map(b=>b.getBoundingClientRect().height))})`);
       wide = Math.max(wide, m.x, m.cut);
+      if (m.x > 0 || m.cut) where.push(`${what}: ${await js(`[...document.querySelectorAll(".hud,.card .row,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth||e.matches(".row,.hud")&&e.getBoundingClientRect().height>30).map(e=>e.innerText.replace(/\\n/g," ")).join(" / ")`)}`);
       if (m.y > 0) tall.push(`${what} +${m.y}`);
       small = Math.min(small, m.b);
     };
@@ -101,9 +105,9 @@ async function main() {
       if (h && !Object.values(hints).includes(h)) hints[when] = h;
     };
     await note("1일째");
-    const seen = async () => js(`(()=>{const f=document.querySelector(".foot").getBoundingClientRect().top;return [...document.querySelectorAll(".forecast")].every(e=>e.getBoundingClientRect().bottom<=f+1)})()`);
+    const seen = async () => TEXT !== 100 || js(`(()=>{const f=document.querySelector(".foot").getBoundingClientRect().top;return [...document.querySelectorAll(".forecast")].every(e=>e.getBoundingClientRect().bottom<=f+1)})()`);
     let hiddenDays = [];
-    let last = 0;
+    let last = 0, fast = 0;
     let orderDone = "", missDone = "", orderToggles = false;
     let resumed = true, slowest = 0;
     for (let day = 1; day <= 20; day++) {
@@ -121,10 +125,11 @@ async function main() {
       await note(`${day}일째`);
       if (day === 6) await shot("S1b");
       await tap("[data-do=open]");
-      if (day > 3) await js(`document.querySelector(".result")?.click()`); // 앞의 사흘만 끝까지 기다려 잰다
+      if (day > 3 && day !== 12) await js(`document.querySelector(".result")?.click()`); // 앞의 사흘만 끝까지 기다려 잰다
       const t0 = Date.now();
       while (day < 20 && !(await js(`document.getElementById("rest")?.style.display === "contents" || !!document.querySelector("[data-do=again]")`))) await wait(20);
-      slowest = Math.max(slowest, Date.now() - t0);
+      if (day === 12) fast = Date.now() - t0;
+      else slowest = Math.max(slowest, Date.now() - t0);
       if (await has("[data-do=again]")) break;
       if (day === 3) orderDone = await text(".result");
       if (day === 8) missDone = await text(".result");
@@ -178,6 +183,7 @@ async function main() {
     check("장사 결과가 1.5초 안", slowest <= 1600, slowest + "ms (재는 틈 포함)");
     await tap("[data-do=copy]");
     await wait(150);
+    check("셋째 주부터 0.8초 안", fast > 0 && fast <= 950, fast + "ms (재는 틈 포함)");
     check("기록을 복사했다고 알림", (await text("#copied")).length > 0, await text("#copied"));
     const again = await js(`(async()=>{const t=performance.now();document.querySelector("[data-do=again]").click();while(!document.querySelector("[data-place]"))await new Promise(requestAnimationFrame);return Math.round(performance.now()-t)})()`);
     check("다시 하기 뒤 1초 안에 첫날", again < 1000 && (await text(".hud")).startsWith("1일째"), again + "ms");
@@ -226,7 +232,18 @@ async function main() {
     await shot("S1s");
     await measure("소식통");
     check("소식통이면 소식 넷과 배율 넷", (await js(`document.querySelectorAll(".news li").length`)) === 4 && /글피 ×/.test(await text("[data-place=park]")) && (await seen()));
-    check("가로로 넘치거나 잘린 곳 없음", wide <= 0, wide + "");
+    // 움직임 줄이기를 켠 기기에서는 결과가 바로 다 보인다
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await js(`document.querySelector("[data-do=open]").click()`);
+    check("움직임 줄이기면 결과가 바로 나옴", await js(`document.getElementById("rest").style.display === "contents"`));
+    // 흑백으로 봐도 고른 것과 찬 칸을 아는지는 그림을 열어 본다
+    await tap("[data-do=next]");
+    await tap("[data-place=market]");
+    await js(`document.documentElement.style.filter = "grayscale(1)"`);
+    await shot("S1g");
+    await js(`document.documentElement.style.filter = ""`);
+    check("버튼의 높이 44px 위", small >= 44, Math.round(small) + "px");
+    check("가로로 넘치거나 잘린 곳 없음", wide <= 0, where.join(" | "));
     check("콘솔 오류 0개", errors.length === 0, errors.join(" / "));
     console.log(checks.join("\n"));
     console.log("가장 낮은 버튼 " + Math.round(small) + "px. 세로로 넘친 화면: " + (tall.join(", ") || "없음"));

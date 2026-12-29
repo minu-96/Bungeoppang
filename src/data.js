@@ -149,7 +149,8 @@
 
     hardLosses: 2, // 셋째 주까지 못 넘긴 판이 잇달아 이만큼이면 규칙 보기에 한 줄을 더한다
 
-    ui: { lineGap: 300 }, // 장사 결과가 한 줄씩 나오는 간격(1000분의 1초)
+    // 장사 결과(1000분의 1초): 한 줄의 간격, 다 나오는 시간, 셋째 주부터 다 나오는 시간
+    ui: { lineGap: 300, total: 1450, fastFrom: 11, fastTotal: 800 },
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = DATA;

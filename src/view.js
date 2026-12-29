@@ -178,7 +178,7 @@
     const lines = resultLines();
     app.innerHTML = `${top()}<section class="card result" aria-live="polite">${lines.join("")}</section>
       <div id="rest" style="display:contents">${rentLines()}${owned()}${s.phase === "secret" ? secrets() : shop()}</div>`;
-    if (!slow) return;
+    if (!slow || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // 온 손님 → 판 것 → 돈 → 단골. 누르면 바로 넘긴다
     const hidden = [...app.querySelectorAll(".result p")].slice(1), rest = document.getElementById("rest");
     hidden.forEach((x) => (x.style.visibility = "hidden"));
@@ -188,7 +188,7 @@
       hidden.forEach((x) => (x.style.visibility = ""));
       rest.style.display = "contents";
     };
-    const gap = Math.min(D.ui.lineGap, 1450 / lines.length); // 줄이 많아도 1.5초 안
+    const gap = Math.min(D.ui.lineGap, (s.day >= D.ui.fastFrom ? D.ui.fastTotal : D.ui.total) / lines.length);
     hidden.forEach((x, i) => timers.push(setTimeout(() => (x.style.visibility = ""), gap * (i + 1))));
     timers.push(setTimeout(all, gap * lines.length));
     app.querySelector(".result").addEventListener("click", all);
@@ -220,13 +220,14 @@
   function ending() {
     const failed = s.end === D.failed.id;
     const v = R.review(R.toRecord(s)), row = (title, body) => `<section class="card"><p class="soft">${title}</p>${body}</section>`;
-    const m = v.missed, t = v.tight;
+    const m = v.missed, t = v.tight, g = R.growth(s);
     app.innerHTML = `<section class="end"><div><h1>${endName()}</h1>
       ${failed ? `<p class="warn">${say(T.lost, { week: s.day / D.rent.every, n: num(s.log.at(-1).rent.short) })}</p>` : ""}</div>
       <div><p class="soft">${T.savedMoney}</p><p class="money">${won(s.money)}</p>${bestLine()}</div>
       ${m ? row(T.missedDay, `<p class="row"><span class="name">${dayName(m)}</span><b class="warn">${m.why ? T.why[m.why] : ""}</b></p>
         <p>${spot(m.place, m.price)} ${signed(m.gain)}</p><p>→ <b>${spot(m.best.place, m.best.price)} ${signed(m.best.gainMid)}</b></p>`) : ""}
       ${row(T.topDay, `<p class="row"><span class="name">${dayName(v.top)}</span><b>${signed(v.top.gain)}</b></p><p>${spot(v.top.place, v.top.price)}</p>`)}
+      ${g ? row(D.news[g[0].news].name, `<p><span class="name">${say(T.dayOnly, { day: g[0].day })}</span> ${signed(g[0].gain)} → <span class="name">${say(T.dayOnly, { day: g[1].day })}</span> <b>${signed(g[1].gain)}</b></p>`) : ""}
       ${t ? row(T.tightDay, `<p class="row"><span class="name">${say(T.dayOnly, { day: t.day })}</span><b>${won(t.rent.had)} / ${won(t.rent.due)}</b></p>`) : ""}
       ${s.secrets.length ? row(T.chosen, `<p>${s.secrets.map((id) => D.secrets[id].name).join(" · ")}</p>`) : ""}
       </section><div class="foot"><div class="pair"><button class="btn" data-do="copy">${T.copy}</button><button class="btn main" data-do="again">${T.again}</button></div></div>

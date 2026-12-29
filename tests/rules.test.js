@@ -438,3 +438,17 @@ test("도움말: 표의 때에 나오고, 아침과 밤에 하나씩, 되풀이�
   assert.equal(R.hint(s, null, "fair", { ...except("order"), buy: 5 }), null);
   assert.equal(R.hint(s, null, "fair", Object.fromEntries(all.map((x) => [x, 0]))), null);
 });
+
+test("견주기: 첫 주와 넷째 주의 같은 소식. 없으면 null", () => {
+  let found = 0;
+  for (let i = 0; i < 100; i++) {
+    const s = playThrough(i, false), g = R.growth(s);
+    const both = s.log.some((a) => a.day <= 5 && s.log.some((b) => b.day > 15 && b.news === a.news));
+    assert.equal(!!g, both);
+    if (g) {
+      found++;
+      assert.ok(g[0].day <= 5 && g[1].day > 15 && g[0].news === g[1].news);
+    }
+  }
+  console.log(`견줄 날이 있는 판 ${found}/100`);
+});

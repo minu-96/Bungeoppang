@@ -367,6 +367,16 @@
     };
   }
 
+  // 첫 주와 넷째 주에 같은 소식이 있던 날 [앞, 뒤]. 없으면 null
+  function growth(s) {
+    const last = D.days - D.rent.every;
+    for (const early of s.log.filter((e) => e.day <= D.rent.every)) {
+      const late = s.log.filter((e) => e.day > last && e.news === early.news).pop();
+      if (late) return [early, late];
+    }
+    return null;
+  }
+
   // 붙여 넣은 글에서 기록 줄을 찾는다
   function parseRecord(text) {
     const line = String(text).split("\n").find((x) => x.trim().startsWith("{"));
@@ -377,7 +387,7 @@
   const API = {
     hint, hintSlot, HINTS,
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, newsDays, newsRate, preview, open, nextRentDay, rentDue, takeSecret,
-    costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
+    costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, growth, parseRecord,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.BungeoRules = API;
