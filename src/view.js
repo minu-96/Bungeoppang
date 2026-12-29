@@ -283,7 +283,13 @@
       const ok = await toClipboard(recordText());
       if (ok) document.getElementById("copied").textContent = T.copied;
     },
-    restart: () => confirm(T.restartAsk) && begin(),
+    restart() { // 창을 띄울 수 없는 곳(아티팩트)에서도 되게 화면 안에서 묻는다
+      app.querySelector(".ask")?.remove();
+      app.insertAdjacentHTML("beforeend", `<div class="ask" role="alertdialog" aria-label="${T.restart}"><p>${T.restartAsk}</p>
+        <div class="pair"><button class="btn" data-do="stay">${T.undo}</button><button class="btn main" data-do="again">${T.restart}</button></div></div>`);
+      app.querySelector(".ask .btn").focus();
+    },
+    stay: () => app.querySelector(".ask")?.remove(),
     resume() {
       s = load().game;
       drawTop();

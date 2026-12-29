@@ -108,5 +108,7 @@ summary { width: fit-content; }
   .price { min-height: 46px; }
   .foot { gap: 6px; padding: 4px 0 6px; }
 }
+.ask { position: fixed; z-index: 2; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(436px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--card); border: 3px solid var(--bean); border-radius: 12px; box-shadow: 0 0 0 100vmax rgb(43 35 32 / .45); }
 .dev { display: flex; gap: 6px; padding: 6px 0; }
 .dev button { font-size: 0.75rem; }

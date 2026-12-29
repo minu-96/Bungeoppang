@@ -195,9 +195,15 @@ async function main() {
     await open();
     check("깨진 저장을 알리고 열림", (await text("[role=alert]")).length > 0 && (await has("[data-do=start]")));
     await tap("[data-do=start]");
+    await tap("[data-place=park]");
     await tap("[data-do=restart]");
-    await wait(100);
-    check("'처음부터'는 다시 물음", dialogs.length === 1, dialogs[0]);
+    const asked = await text(".ask p");
+    await shot("S1r");
+    await tap("[data-do=stay]");
+    const stayed = !(await has(".ask")) && (await has("[data-place=park][aria-pressed=true]"));
+    await tap("[data-do=restart]");
+    await tap(".ask [data-do=again]");
+    check("'처음부터'는 다시 묻고, 무르면 그대로", asked.length > 0 && stayed && !(await has("[data-place][aria-pressed=true]")) && dialogs.length === 0, asked);
     // 첫날 밤에 살 수 있는 만큼 다 사면 경고가 뜨고, 다 무르면 사라진다
     await tap("[data-place=station]");
     await tap("[data-do=open]");
