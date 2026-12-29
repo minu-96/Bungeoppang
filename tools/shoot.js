@@ -74,15 +74,17 @@ async function main() {
     await shot("S1");
     const seen = async () => js(`(()=>{const f=document.querySelector(".foot").getBoundingClientRect().top;return [...document.querySelectorAll(".forecast")].every(e=>e.getBoundingClientRect().bottom<=f+1)})()`);
     let hiddenDays = [];
+    let last = 0;
     let orderDone = "", missDone = "", orderToggles = false;
     let resumed = true, slowest = 0;
     for (let day = 1; day <= 20; day++) {
-      // 예상의 위쪽이 가장 큰 자리를 고른다. 값은 돌아가며
-      await tap(`[data-price=${["fair", "cheap", "dear"][day % 3]}]`);
+      last = day;
+      // 예상의 위쪽이 가장 큰 자리를 고른다. 값은 사흘 동안 돌아가며, 그다음은 싸게
+      await tap(`[data-price=${day < 4 ? ["fair", "cheap", "dear"][day % 3] : "cheap"}]`);
       const place = await js(`[...document.querySelectorAll("[data-place]")].map(b=>[b.dataset.place,+b.querySelector(".forecast").innerText.match(/(-?[\\d,]+)원 남음/)[1].replace(/,/g,"")]).sort((a,b)=>b[1]-a[1])[0][0]`);
       const ordered = await js(`[...document.querySelectorAll("[data-place]")].find(b=>b.querySelector(".tag")&&!b.querySelector(".tag").innerText.includes("·"))?.dataset.place||""`);
       const elsewhere = ordered === "park" ? "station" : "park";
-      await tap(`[data-place=${!ordered ? place : day === 9 ? elsewhere : ordered}]`); // 주문한 날은 그 자리에. 9일째만 일부러 어김
+      await tap(`[data-place=${!ordered ? place : day === 8 ? elsewhere : ordered}]`); // 주문한 날은 그 자리에. 8일째만 일부러 어김
       if (day === 3) await shot("S1o");
       await measure(`${day}일째 아침`);
       await js("scrollTo(0,0)");
@@ -94,8 +96,8 @@ async function main() {
       while (day < 20 && !(await js(`document.getElementById("rest")?.style.display === "contents" || !!document.querySelector("[data-do=again]")`))) await wait(20);
       slowest = Math.max(slowest, Date.now() - t0);
       if (await has("[data-do=again]")) break;
-      if (day === 4) orderDone = await text(".result");
-      if (day === 9) missDone = await text(".result");
+      if (day === 3) orderDone = await text(".result");
+      if (day === 8) missDone = await text(".result");
       if (await has("[data-secret]")) {
         if (day === 5) await shot("S3");
         await tap("[data-secret]");
@@ -123,7 +125,7 @@ async function main() {
         await measure(`${day}일째 주문`);
       }
       await tap("[data-do=next]");
-      if (day % 6 === 0 || day === 3) { // 껐다 켬
+      if (day % 6 === 0 || day === 2) { // 껐다 켬
         const was = await text("#app");
         await open();
         await tap("[data-do=resume]");
@@ -133,11 +135,11 @@ async function main() {
     await wait(100);
     await shot("S4");
     await measure("결과");
-    check("스무 날을 끝까지 누름", await has("[data-do=again]"), (await text("h1")) + " " + (await text(".money")));
+    check("스무 날을 끝까지 누름", last === 20 && (await has("[data-do=again]")), `${last}일째 ` + (await text("h1")) + " " + (await text(".money")));
     check("자리 넷의 예상과 버튼이 한 화면", !hiddenDays.length, hiddenDays.join(","));
     check("주문을 받고 무를 수 있음", orderToggles);
     check("주문한 날의 결과가 나옴", /주문 \d+봉지를 냈습니다/.test(orderDone) && /주문을 못 지켜 [\d,]+원/.test(missDone), [orderDone, missDone].map((x) => x.split("\n").find((l) => l.includes("주문"))).join(" / "));
-    check("껐다 켜도 화면이 그대로 (3, 6, 12, 18일째. 3일째는 주문을 받아 둔 채)", resumed);
+    check("껐다 켜도 화면이 그대로 (2, 6, 12, 18일째. 2일째는 주문을 받아 둔 채)", resumed);
     check("장사 결과가 1.5초 안", slowest <= 1600, slowest + "ms (재는 틈 포함)");
     await tap("[data-do=copy]");
     await wait(150);

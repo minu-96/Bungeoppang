@@ -235,9 +235,9 @@ test("돌아보기: 가장 아까운 날은 그날 가장 벌 수 있던 것에�
 test("돌아보기: 장날에 학교 앞이면 소식, 칸이 빈 자리면 칸", () => {
   const seedOf = (first, second) => Array.from({ length: 2000 }, (_, i) => i).find((i) => R.makeNews(i)[0] === first && R.makeNews(i)[1] === second);
   const fair = seedOf("fair", "plain");
-  assert.equal(R.review({ version: 1, seed: fair, phase: "night", days: [{ place: "school", price: "fair", buys: [] }] }).missed.why, "news");
+  assert.equal(R.review({ version: D.version, seed: fair, phase: "night", days: [{ place: "school", price: "fair", buys: [] }] }).missed.why, "news");
   const again = seedOf("plain", "cold");
-  const v = R.review({ version: 1, seed: again, phase: "night", days: [{ place: "station", price: "fair", buys: [] }, { place: "station", price: "fair", buys: [] }] });
+  const v = R.review({ version: D.version, seed: again, phase: "night", days: [{ place: "station", price: "fair", buys: [] }, { place: "station", price: "fair", buys: [] }] });
   assert.deepEqual([v.missed.day, v.missed.why], [2, "seats"]);
 });
 
@@ -249,7 +249,7 @@ test("기록: 복사한 글에서 같은 판이 다시 됨", () => {
 });
 
 // 재미 관문에서 사람이 해 본 판
-const PLAYED = {"version":1,"seed":700427,"phase":"end","days":[{"place":"station","price":"fair","buys":["pan","lamp"]},{"place":"park","price":"fair","buys":["lamp"]},{"place":"market","price":"dear","buys":["pan"]},{"place":"school","price":"fair","buys":["lamp"]},{"place":"station","price":"fair","secret":"wheel","buys":["lamp"]},{"place":"market","price":"fair","buys":[]},{"place":"park","price":"dear","buys":["filling","pan"]},{"place":"school","price":"dear","buys":["pan","filling"]},{"place":"station","price":"fair","buys":[]},{"place":"park","price":"cheap","secret":"ledger","buys":[]},{"place":"market","price":"fair","buys":["filling","pan"]},{"place":"school","price":"fair","buys":[]},{"place":"station","price":"fair","buys":["lamp"]},{"place":"park","price":"cheap","buys":[]},{"place":"market","price":"cheap","secret":"bulk","buys":["filling"]},{"place":"school","price":"cheap","buys":[]},{"place":"station","price":"cheap","buys":["lamp"]},{"place":"park","price":"fair","buys":[]},{"place":"market","price":"cheap","buys":[]},{"place":"station","price":"fair","buys":[]}]};
+const PLAYED = {"version":D.version,"seed":700427,"phase":"end","days":[{"place":"station","price":"fair","buys":["pan","lamp"]},{"place":"park","price":"fair","buys":["lamp"]},{"place":"market","price":"dear","buys":["pan"]},{"place":"school","price":"fair","buys":["lamp"]},{"place":"station","price":"fair","secret":"wheel","buys":["lamp"]},{"place":"market","price":"fair","buys":[]},{"place":"park","price":"dear","buys":["filling","pan"]},{"place":"school","price":"dear","buys":["pan","filling"]},{"place":"station","price":"fair","buys":[]},{"place":"park","price":"cheap","secret":"ledger","buys":[]},{"place":"market","price":"fair","buys":["filling","pan"]},{"place":"school","price":"fair","buys":[]},{"place":"station","price":"fair","buys":["lamp"]},{"place":"park","price":"cheap","buys":[]},{"place":"market","price":"cheap","secret":"bulk","buys":["filling"]},{"place":"school","price":"cheap","buys":[]},{"place":"station","price":"cheap","buys":["lamp"]},{"place":"park","price":"fair","buys":[]},{"place":"market","price":"cheap","buys":[]},{"place":"station","price":"fair","buys":[]}]};
 
 test("해 본 판: 262,440원, 경고는 여섯 밤, 가장 아까운 날은 16일째 재료비", () => {
   const warned = {};
@@ -287,12 +287,12 @@ function ordered(seed, change = {}) {
   return s;
 }
 
-test("주문: 정해진 밤에만 오고, 모레 1등 자리는 아니며, 양과 돈이 기획서대로", () => {
+test("주문: 정해진 밤에만 오고, 내일 1등 자리는 아니며, 양과 돈이 기획서대로", () => {
   for (let i = 0; i < 300; i++) {
-    const s = ordered(i), o = s.offerOrder, news = D.news[s.news[3]];
-    assert.equal(o.day, 4);
+    const s = ordered(i), o = s.offerOrder, news = D.news[s.news[2]];
+    assert.equal(o.day, 3);
     assert.notEqual(o.place, R.PLACES.reduce((a, p) => (news[p] > news[a] ? p : a)));
-    assert.deepEqual([o.bags, o.pay], [12, Math.round((12 * 2000 * D.places[o.place].price) / 1000) * 1000]);
+    assert.deepEqual([o.bags, o.pay], [12, Math.round((12 * 2000 * D.places[o.place].price * 1.3) / 1000 + 1e-9) * 1000]);
     assert.equal(o.fine, Math.round(o.pay / 2000 + 1e-9) * 1000);
     R.nextDay(s);
     R.open(s, "station", "fair");
@@ -330,7 +330,7 @@ test("주문: 무르면 그대로, 받은 판도 기록으로 되살아남", () 
   assert.equal(JSON.stringify(s), was);
   R.takeOrder(s);
   R.nextDay(s);
-  assert.equal(s.order.day, 4);
+  assert.equal(s.order.day, 3);
   assert.deepEqual(R.replay(JSON.parse(JSON.stringify(R.toRecord(s)))), s);
 });
 
@@ -341,11 +341,9 @@ test("돌아보기: 받은 주문을 못 지킨 날의 까닭", () => {
     R.takeOrder(s);
     const place = s.order.place;
     R.nextDay(s);
-    R.open(s, "station", "fair");
-    R.nextDay(s);
     R.open(s, place === "park" ? "station" : "park", "fair");
     const v = R.review(R.toRecord(s));
-    if (v.missed.day === 4) {
+    if (v.missed.day === 3) {
       found++;
       assert.equal(v.missed.why, "order");
     }

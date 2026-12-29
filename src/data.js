@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const DATA = {
-    version: 1, // 저장과 기록의 판 번호. 규칙이나 숫자가 바뀌면 올린다
+    version: 2, // 저장과 기록의 판 번호. 규칙이나 숫자가 바뀌면 올린다
 
     days: 20,
     startMoney: 30000,
@@ -61,7 +61,7 @@
     secretChoices: 3,
 
     // 단체 주문. 양은 틀의, 받을 돈은 제값의, 낼 돈은 받을 돈의 몇 배인지
-    order: { nights: [2, 7, 12, 17], ahead: 2, share: 0.5, pay: 1, fine: 0.5 },
+    order: { nights: [2, 7, 12, 17], ahead: 1, share: 0.5, pay: 1.3, fine: 0.5 },
 
     ends: [
       { id: "shop", from: 800000, name: "봄에 가게를 연다" },

@@ -140,7 +140,7 @@
     return entry;
   }
 
-  // 모레 배율이 가장 높은 자리를 뺀 셋 가운데 하나에서 온다
+  // 그날 배율이 가장 높은 자리를 뺀 셋 가운데 하나에서 온다
   function makeOrder(s) {
     const O = D.order, day = s.day + O.ahead, news = D.news[newsOf(s, day)];
     const top = PLACES.reduce((a, p) => (news[p] > news[a] ? p : a));
