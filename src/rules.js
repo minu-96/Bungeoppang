@@ -210,6 +210,31 @@
     s.phase = "morning";
   }
 
+  // 저장과 기록: 씨앗과 고른 것만 남기고, 처음부터 다시 풀어 같은 판을 만든다
+  function toRecord(s) {
+    return {
+      version: s.version, seed: s.seed, phase: s.phase,
+      days: s.log.map((e) => ({ place: e.place, price: e.price, secret: e.secret, buys: [...e.buys] })),
+    };
+  }
+
+  // 읽을 수 없으면 오류를 낸다. before(s, 날)는 그날 장사를 하기 전에 불린다
+  function replay(record, before) {
+    if (!record || record.version !== D.version || !Number.isSafeInteger(record.seed)) throw new Error("판 번호나 씨앗이 다름");
+    const s = newGame(record.seed);
+    record.days.forEach((d, i) => {
+      if (i) nextDay(s);
+      if (!PLACES.includes(d.place) || !PRICES.includes(d.price)) throw new Error("모르는 자리나 값");
+      if (before) before(s, d);
+      open(s, d.place, d.price);
+      if (d.secret) takeSecret(s, d.secret);
+      for (const g of d.buys) buy(s, g);
+    });
+    if (record.phase === "morning" && s.phase === "night") nextDay(s);
+    if (s.phase !== record.phase) throw new Error("끊긴 기록");
+    return s;
+  }
+
   // 남은 돈으로 틀을 다 채워 굽지 못할 수 있는지
   const mayRunShort = (s) => s.money < panSize(s) * D.baseCost;
 
@@ -236,7 +261,7 @@
 
   const API = {
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
-    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step,
+    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.BungeoRules = API;

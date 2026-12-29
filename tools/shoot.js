@@ -1,0 +1,152 @@
+// 크롬으로 한 판을 실제로 눌러 보고 기준 화면을 찍는다. 꾸러미 없음.
+// node tools/shoot.js DEV-003 [너비=390] [높이=844]   → docs/look/S1_DEV-003_after.png …
+"use strict";
+const { spawn } = require("node:child_process");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const [name = "DEV-000", W = 390, H = 844] = process.argv.slice(2);
+const root = path.join(__dirname, ".."), look = path.join(root, "docs/look");
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const checks = [];
+const check = (what, ok, more = "") => checks.push(`${ok ? "통과" : "실패"}  ${what} ${more}`) && (ok || (process.exitCode = 1));
+
+async function main() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "bungeo-"));
+  const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${home}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  try {
+    const base = await new Promise((ok, no) => {
+      let t = "";
+      chrome.stderr.on("data", (d) => (t += d) && /ws:\/\/([^/]+)/.test(t) && ok("http://" + t.match(/ws:\/\/([^/]+)/)[1]));
+      chrome.on("exit", () => no(new Error("크롬이 켜지지 않음")));
+    });
+    const page = (await (await fetch(base + "/json")).json()).find((x) => x.type === "page");
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((r) => (ws.onopen = r));
+    let id = 0;
+    const waiting = new Map(), errors = [];
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.id) return waiting.get(d.id)(d);
+      if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description);
+      if (d.method === "Log.entryAdded" && d.params.entry.level === "error") errors.push(d.params.entry.text);
+      if (d.method === "Page.javascriptDialogOpening") {
+        dialogs.push(d.params.message);
+        send("Page.handleJavaScriptDialog", { accept: true });
+      }
+    };
+    const dialogs = [];
+    const send = (method, params = {}) => new Promise((r) => (waiting.set(++id, r), ws.send(JSON.stringify({ id, method, params }))));
+    const js = async (x) => {
+      const r = (await send("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true })).result;
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+      return r.result.value;
+    };
+    for (const d of ["Page", "Runtime", "Log"]) await send(d + ".enable");
+    await send("Emulation.setDeviceMetricsOverride", { width: +W, height: +H, deviceScaleFactor: 2, mobile: +W < 768 });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "Math.random = () => 0.002028;" }); // 늘 같은 씨앗 2028
+    const url = "file://" + path.join(root, "index.html");
+    const open = async () => (await send("Page.navigate", { url }), await wait(350));
+    const shot = async (n) => {
+      const r = await send("Page.captureScreenshot", { format: "png" });
+      fs.mkdirSync(look, { recursive: true });
+      fs.writeFileSync(path.join(look, `${n}_${name}${+W === 390 && +H === 844 ? "" : `_${W}x${H}`}_after.png`), Buffer.from(r.result.data, "base64"));
+    };
+    // 화면에 보이는 그 자리를 마우스로 누른다. 가려져 있으면 실패
+    const tap = async (sel) => {
+      const p = await js(`(()=>{const b=document.querySelector(${JSON.stringify(sel)});if(!b||b.disabled)return null;b.scrollIntoView({block:"nearest"});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.contains(document.elementFromPoint(x,y))?{x,y}:null})()`);
+      if (!p) throw new Error("누를 수 없음: " + sel);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
+    };
+    const has = (sel) => js(`!!document.querySelector(${JSON.stringify(sel)})`);
+    const text = (sel) => js(`document.querySelector(${JSON.stringify(sel)})?.innerText || ""`);
+    let wide = 0, tall = [], small = 1e9;
+    const measure = async (what) => {
+      const m = await js(`({x:document.documentElement.scrollWidth-innerWidth,y:document.documentElement.scrollHeight-innerHeight,cut:[...document.querySelectorAll(".hud,.forecast,.btn")].filter(e=>e.scrollWidth>e.clientWidth+1&&e.clientWidth).length,b:Math.min(...[...document.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height))})`);
+      wide = Math.max(wide, m.x, m.cut);
+      if (m.y > 0) tall.push(`${what} +${m.y}`);
+      small = Math.min(small, m.b);
+    };
+
+    await open();
+    await shot("S0");
+    await measure("처음");
+    await tap("[data-do=start]");
+    await shot("S1");
+    const seen = async () => js(`(()=>{const f=document.querySelector(".foot").getBoundingClientRect().top;return [...document.querySelectorAll(".forecast")].every(e=>e.getBoundingClientRect().bottom<=f+1)})()`);
+    let hiddenDays = [];
+    let resumed = true, slowest = 0;
+    for (let day = 1; day <= 20; day++) {
+      // 예상의 위쪽이 가장 큰 자리를 고른다. 값은 돌아가며
+      await tap(`[data-price=${["fair", "cheap", "dear"][day % 3]}]`);
+      const place = await js(`[...document.querySelectorAll("[data-place]")].map(b=>[b.dataset.place,+b.querySelector(".forecast").innerText.match(/(-?[\\d,]+)원 남음/)[1].replace(/,/g,"")]).sort((a,b)=>b[1]-a[1])[0][0]`);
+      await tap(`[data-place=${place}]`);
+      await measure(`${day}일째 아침`);
+      await js("scrollTo(0,0)");
+      if (!(await seen())) hiddenDays.push(day);
+      if (day === 6) await shot("S1b");
+      await tap("[data-do=open]");
+      if (day > 3) await js(`document.querySelector(".result")?.click()`); // 앞의 사흘만 끝까지 기다려 잰다
+      const t0 = Date.now();
+      while (day < 20 && !(await js(`document.getElementById("rest")?.style.display === "contents" || !!document.querySelector("[data-do=again]")`))) await wait(20);
+      slowest = Math.max(slowest, Date.now() - t0);
+      if (await has("[data-do=again]")) break;
+      if (await has("[data-secret]")) {
+        if (day === 5) await shot("S3");
+        await tap("[data-secret]");
+        await measure(`${day}일째 비법`);
+        await tap("[data-do=secret]");
+      }
+      if (day === 6) await shot("S2");
+      await measure(`${day}일째 밤`);
+      if (day < 16) for (const g of ["pan", "lamp", "filling"]) {
+        const ok = await js(`(()=>{const b=document.querySelector("[data-buy=${g}]");if(!b||b.disabled)return false;const n=x=>+x.replace(/[^\\d]/g,"");const need=document.querySelector(".rent").innerText;return n(document.querySelectorAll(".hud b")[1].innerText)-n(b.innerText)>n(need.split("자릿세")[1])*${day % 5 === 0 ? 0 : 0.5}+20000})()`);
+        if (ok) await tap(`[data-buy=${g}]`);
+      }
+      if (day === 2 && (await has("[data-do=undo]"))) {
+        const n = await text(".hud");
+        await tap("[data-do=undo]");
+        check("무르면 돈이 돌아옴", n !== (await text(".hud")));
+      }
+      await tap("[data-do=next]");
+      if (day % 6 === 0) { // 껐다 켬
+        const was = await text("#app");
+        await open();
+        await tap("[data-do=resume]");
+        if (was !== (await text("#app"))) resumed = false;
+      }
+    }
+    await wait(100);
+    await shot("S4");
+    await measure("결과");
+    check("스무 날을 끝까지 누름", await has("[data-do=again]"), (await text("h1")) + " " + (await text(".money")));
+    check("자리 넷의 예상과 버튼이 한 화면", !hiddenDays.length, hiddenDays.join(","));
+    check("껐다 켜도 화면이 그대로 (6, 12, 18일째)", resumed);
+    check("장사 결과가 1.5초 안", slowest <= 1600, slowest + "ms (재는 틈 포함)");
+    const again = await js(`(async()=>{const t=performance.now();document.querySelector("[data-do=again]").click();while(!document.querySelector("[data-place]"))await new Promise(requestAnimationFrame);return Math.round(performance.now()-t)})()`);
+    check("다시 하기 뒤 1초 안에 첫날", again < 1000 && (await text(".hud")).startsWith("1일째"), again + "ms");
+
+    await js(`localStorage.setItem("bungeo.save","{깨짐");localStorage.setItem("bungeo.save.prev","깨짐")`);
+    await open();
+    check("깨진 저장을 알리고 열림", (await text("[role=alert]")).length > 0 && (await has("[data-do=start]")));
+    await tap("[data-do=start]");
+    await tap("[data-do=restart]");
+    await wait(100);
+    check("'처음부터'는 다시 물음", dialogs.length === 1, dialogs[0]);
+    check("가로로 넘치거나 잘린 곳 없음", wide <= 0, wide + "");
+    check("콘솔 오류 0개", errors.length === 0, errors.join(" / "));
+    console.log(checks.join("\n"));
+    console.log("가장 낮은 버튼 " + Math.round(small) + "px. 세로로 넘친 화면: " + (tall.join(", ") || "없음"));
+    ws.close();
+  } finally {
+    const gone = new Promise((r) => chrome.once("exit", r));
+    chrome.kill();
+    await Promise.race([gone, wait(3000)]);
+    chrome.stderr.destroy();
+    try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더라 남아도 됨 */ }
+  }
+}
+main().catch((e) => {
+  console.log(checks.join("\n"));
+  console.error(e);
+  process.exitCode = 1;
+}).finally(() => process.exit());

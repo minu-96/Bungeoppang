@@ -1,6 +1,6 @@
 # 진행 현황: 붕어빵 한 철
 
-마지막 작업: 2026-12-29 / Claude Code (Opus 5.6) / v1 / DEV-002
+마지막 작업: 2026-12-29 / Claude Code (Opus 5.6) / v1 / DEV-003
 
 ## 지금
 
@@ -8,7 +8,7 @@
 - 잠금: 켬
 - 단계: 5 시험판
 - 진행 중: 없음
-- 다음에 할 일 1개: DEV-003
+- 다음에 할 일 1개: DEV-004
 - 결정 방식: 묻기
 - 합치기: 차수가 끝날 때 `main`에 한 번
 
@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 | DEV-001 | 자료와 규칙, 시험 | 완료 | PLAY-02, PLAY-05, DRIVE-02, DRIVE-03, DRIVE-04, DRIVE-07, RISK-06, MAKE-01, MAKE-02, MAKE-06 | 없음 |
 | DEV-002 | 사람 일곱을 돌려 재는 도구 | 디버깅 필요 | RISK-08, MAKE-06, PLAY-12, DRIVE-02, DRIVE-03, DRIVE-04 | DEV-001 |
-| DEV-003 | 임시 화면으로 한 판 | 작업 전 | PLAY-02, PLAY-03, PLAY-05, PLAY-12, DRIVE-01, DRIVE-03, TELL-01, RISK-06, MAKE-01, MAKE-02, MAKE-06 | DEV-001 |
+| DEV-003 | 임시 화면으로 한 판 | 완료 | PLAY-02, PLAY-03, PLAY-05, PLAY-12, DRIVE-01, DRIVE-03, TELL-01, RISK-06, MAKE-01, MAKE-02, MAKE-06 | DEV-001 |
 | DEV-004 | 결과 화면과 다시 하기 | 작업 전 | PLAY-12, DRIVE-06, RISK-04, MAKE-01, MAKE-06, TELL-01 | DEV-003 |
 
 ## 테스트 필요

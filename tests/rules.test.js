@@ -195,3 +195,19 @@ test("스무 날이 끝까지 돌아가고, 저장했다 이어도 같음", () =
   }
   assert.ok(full > 0);
 });
+
+test("저장: 어느 날에 저장해도 똑같이 되살아나고, 깨진 저장은 오류를 냄", () => {
+  for (let i = 0; i < 40; i++) {
+    const done = playThrough(i, false);
+    assert.deepEqual(R.replay(JSON.parse(JSON.stringify(R.toRecord(done)))), done);
+  }
+  const s = R.newGame(7);
+  R.open(s, "market", "fair");
+  R.buy(s, "lamp");
+  R.nextDay(s);
+  const good = R.toRecord(s);
+  assert.deepEqual(R.replay(JSON.parse(JSON.stringify(good))), s);
+  for (const bad of [null, {}, { ...good, version: 0 }, { ...good, seed: "x" }, { ...good, days: [{ place: "moon", price: "fair", buys: [] }] }, { ...good, phase: "end" }]) {
+    assert.throws(() => R.replay(bad));
+  }
+});
