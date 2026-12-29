@@ -165,11 +165,48 @@
   };
 
   const endName = () => (s.end === D.failed.id ? D.failed : D.ends.find((e) => e.id === s.end)).name;
-  const bestLine = () => "";
+  const bestMoney = () => Number(store.get(KEY.best)) || 0;
+  const bestLine = () => (bestMoney() ? `<p class="soft">${T.bestMoney} ${won(bestMoney())}</p>` : "");
+  const signed = (n) => `${n >= 0 ? "+" : ""}${won(n)}`;
+  const spot = (place, price) => `${D.places[place].name} · ${D.prices[price].name}`;
+  const dayName = (d) => `${say(T.dayOnly, { day: d.day })} · ${D.news[d.news].name}`;
 
   function ending() {
-    app.innerHTML = `<section class="first end"><h1>${endName()}</h1><div><p class="soft">${T.savedMoney}</p><p class="money">${won(s.money)}</p></div>
-      <button class="btn main" data-do="again">${T.again}</button></section>`;
+    const failed = s.end === D.failed.id;
+    const v = R.review(R.toRecord(s)), row = (title, body) => `<section class="card"><p class="soft">${title}</p>${body}</section>`;
+    const m = v.missed, t = v.tight;
+    app.innerHTML = `<section class="end"><div><h1>${endName()}</h1>
+      ${failed ? `<p class="warn">${say(T.lost, { week: s.day / D.rent.every, n: num(s.log.at(-1).rent.short) })}</p>` : ""}</div>
+      <div><p class="soft">${T.savedMoney}</p><p class="money">${won(s.money)}</p>${bestLine()}</div>
+      ${m ? row(T.missedDay, `<p class="row"><span class="name">${dayName(m)}</span><b class="warn">${m.why ? T.why[m.why] : ""}</b></p>
+        <p>${spot(m.place, m.price)} ${signed(m.gain)}</p><p>→ <b>${spot(m.best.place, m.best.price)} ${signed(m.best.gainMid)}</b></p>`) : ""}
+      ${row(T.topDay, `<p class="row"><span class="name">${dayName(v.top)}</span><b>${signed(v.top.gain)}</b></p><p>${spot(v.top.place, v.top.price)}</p>`)}
+      ${t ? row(T.tightDay, `<p class="row"><span class="name">${say(T.dayOnly, { day: t.day })}</span><b>${won(t.rent.had)} / ${won(t.rent.due)}</b></p>`) : ""}
+      ${s.secrets.length ? row(T.chosen, `<p>${s.secrets.map((id) => D.secrets[id].name).join(" · ")}</p>`) : ""}
+      </section><div class="foot"><div class="pair"><button class="btn" data-do="copy">${T.copy}</button><button class="btn main" data-do="again">${T.again}</button></div></div>
+      <div class="menu"><span id="copied" role="status"></span><span>${s.seed}</span></div>`;
+  }
+
+  // 사람이 읽을 줄과, 붙여 넣으면 같은 판이 다시 되는 줄
+  function recordText() {
+    const lines = s.log.map((e) => [dayName(e), spot(e.place, e.price), `${T.seats} ${e.guests}`, `${e.sold}/${e.sold + e.left}`, signed(e.gain),
+      ...e.buys.map((g) => D.goods[g].name), ...(e.secret ? [D.secrets[e.secret].name] : [])].join(" · "));
+    return [T.title, `${endName()} ${won(s.money)}`, ...lines, JSON.stringify(R.toRecord(s))].join("\n");
+  }
+  async function toClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { // 파일로 열었거나 http라 막힌 브라우저
+      const box = document.createElement("textarea");
+      box.value = text;
+      box.style.cssText = "position:fixed;top:0;opacity:0;font-size:16px";
+      document.body.append(box);
+      box.select();
+      const ok = document.execCommand("copy");
+      box.remove();
+      return ok;
+    }
   }
 
   function draw(slow) {
@@ -195,6 +232,10 @@
   const doing = {
     start: () => begin(),
     again: () => begin(),
+    async copy() {
+      const ok = await toClipboard(recordText());
+      if (ok) document.getElementById("copied").textContent = T.copied;
+    },
     restart: () => confirm(T.restartAsk) && begin(),
     resume() {
       s = load().game;
@@ -203,7 +244,10 @@
     open() {
       R.open(s, ui.place, ui.price);
       ui = { place: null, price: "fair", secret: null };
-      if (s.phase === "end") clearSave();
+      if (s.phase === "end") {
+        clearSave();
+        if (!noSave && s.money > bestMoney()) store.set(KEY.best, s.money);
+      }
       drawTop(true);
     },
     secret() {
@@ -254,8 +298,13 @@
       draw();
     };
     doing.devSeed = () => {
-      const x = prompt("씨앗");
-      if (/^\d+$/.test(x || "")) begin(Number(x));
+      const x = prompt("씨앗이나 복사한 기록") || "";
+      if (/^\d+$/.test(x)) return begin(Number(x));
+      const at = x.indexOf("{"); // 한 줄로 붙어 들어온 기록도 읽는다
+      if (at < 0) return;
+      s = R.replay(R.parseRecord(x.slice(at)));
+      noSave = true;
+      drawTop();
     };
   }
 

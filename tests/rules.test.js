@@ -211,3 +211,39 @@ test("저장: 어느 날에 저장해도 똑같이 되살아나고, 깨진 저�
     assert.throws(() => R.replay(bad));
   }
 });
+
+test("돌아보기: 가장 아까운 날은 그날 가장 벌 수 있던 것에서 번 돈을 뺀 것이 가장 큰 날", () => {
+  const whys = new Set();
+  for (let i = 0; i < 150; i++) {
+    const s = R.newGame(i);
+    while (s.phase !== "end") { // 소식을 안 보고 아무 데나
+      if (s.phase === "morning") R.open(s, R.PLACES[(i + s.day * 3) % 4], R.PRICES[(i + s.day) % 3]);
+      else if (s.phase === "secret") R.takeSecret(s, s.offer[0]);
+      else R.nextDay(s);
+    }
+    const record = R.toRecord(s), v = R.review(record), lost = [];
+    R.replay(record, (t) => lost.push(R.best(R.allOptions(t)).gainMid - s.log[t.day - 1].gain));
+    assert.equal(v.missed.missed, Math.max(...lost));
+    assert.equal(v.top.gain, Math.max(...s.log.map((e) => e.gain)));
+    assert.equal(v.missed.best.gainMid - v.missed.gain, v.missed.missed);
+    whys.add(v.missed.why);
+  }
+  for (const w of ["seats", "price", "news"]) assert.ok(whys.has(w), w + [...whys]);
+  for (const w of whys) assert.ok(w === null || D.text.why[w]);
+});
+
+test("돌아보기: 장날에 학교 앞이면 소식, 칸이 빈 자리면 칸", () => {
+  const seedOf = (first, second) => Array.from({ length: 2000 }, (_, i) => i).find((i) => R.makeNews(i)[0] === first && R.makeNews(i)[1] === second);
+  const fair = seedOf("fair", "plain");
+  assert.equal(R.review({ version: 1, seed: fair, phase: "night", days: [{ place: "school", price: "fair", buys: [] }] }).missed.why, "news");
+  const again = seedOf("plain", "cold");
+  const v = R.review({ version: 1, seed: again, phase: "night", days: [{ place: "station", price: "fair", buys: [] }, { place: "station", price: "fair", buys: [] }] });
+  assert.deepEqual([v.missed.day, v.missed.why], [2, "seats"]);
+});
+
+test("기록: 복사한 글에서 같은 판이 다시 됨", () => {
+  const s = playThrough(11, false);
+  const text = "붕어빵 한 철\n1일째 …\n" + JSON.stringify(R.toRecord(s));
+  assert.deepEqual(R.replay(R.parseRecord(text)), s);
+  assert.throws(() => R.parseRecord("아무 글"));
+});

@@ -60,7 +60,7 @@
   const panSize = (s) => step(s, "pan") + having(s, "panPlus").reduce((a, x) => a + x.panPlus, 0);
 
   // 고르기 전에 보이는 것. 판을 바꾸지 않는다
-  function preview(s, place, price) {
+  function preview(s, place, price, pan = panSize(s)) {
     const P = D.places[place], V = D.prices[price];
     const news = D.news[newsOf(s)][place];
     let mean = P.guests * news * step(s, "lamp") * (s.seats[place] / D.seats.max) * V.guests * times(s, "guests");
@@ -77,7 +77,7 @@
     const high = round(mean * (1 + P.spread)) + reg;
     const mid = round(mean) + reg;
     const cost = D.baseCost * P.cost;
-    const bake = Math.max(0, Math.min(Math.min(panSize(s), high) - s.kept, Math.floor(s.money / cost)));
+    const bake = Math.max(0, Math.min(Math.min(pan, high) - s.kept, Math.floor(s.money / cost)));
     const stock = s.kept + bake;
     const gain = (guests) => Math.min(guests, stock) * unit - bake * cost;
     return { place, price, mean, unit, low, high, mid, bake, stock, cost, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
@@ -259,9 +259,48 @@
     return more > 0 ? Math.ceil(cost / more) : null;
   }
 
+  // 판을 돌아본다. 처음부터 다시 풀며 그날 보이던 예상의 가운데로 견준다
+  function review(record) {
+    const seen = [];
+    const s = replay(record, (t, d) => seen.push({ best: best(allOptions(t)), why: reason(t, d) }));
+    const days = s.log.map((e, i) => ({ ...e, best: seen[i].best, missed: seen[i].best.gainMid - e.gain }));
+    const most = (list, f) => list.reduce((a, b) => (f(b) > f(a) ? b : a));
+    const missed = most(days, (d) => d.missed);
+    const rents = days.filter((d) => d.rent);
+    return {
+      top: most(days, (d) => d.gain),
+      missed: missed.missed > 0 ? { ...missed, why: seen[missed.day - 1].why(missed.missed) } : null,
+      tight: rents.length ? most(rents, (d) => d.rent.due - d.rent.had) : null,
+    };
+  }
+
+  // 왜 아까웠는지. 그 자리에서 칸, 틀, 값 하나만 좋았다면 얼마나 더 벌었을지 견준다.
+  // 셋 다 놓친 돈의 절반이 안 되고 다른 자리가 1등이었으면 소식을 놓친 것
+  function reason(t, d) {
+    const now = preview(t, d.place, d.price).gainMid;
+    const gains = {
+      seats: preview({ ...t, seats: { ...t.seats, [d.place]: D.seats.max } }, d.place, d.price).gainMid - now,
+      pan: preview(t, d.place, d.price, 1e6).gainMid - now,
+      price: best(PRICES.map((c) => preview(t, d.place, c))).gainMid - now,
+    };
+    const other = best(allOptions(t)).place !== d.place;
+    return (lost) => {
+      const top = Object.keys(gains).reduce((a, b) => (gains[b] > gains[a] ? b : a));
+      if (other && gains[top] < lost / 2) return "news";
+      return gains[top] > 0 ? top : null;
+    };
+  }
+
+  // 붙여 넣은 글에서 기록 줄을 찾는다
+  function parseRecord(text) {
+    const line = String(text).split("\n").find((x) => x.trim().startsWith("{"));
+    if (!line) throw new Error("기록이 없음");
+    return JSON.parse(line);
+  }
+
   const API = {
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
-    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay,
+    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.BungeoRules = API;

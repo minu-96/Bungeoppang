@@ -43,7 +43,7 @@ async function main() {
     };
     for (const d of ["Page", "Runtime", "Log"]) await send(d + ".enable");
     await send("Emulation.setDeviceMetricsOverride", { width: +W, height: +H, deviceScaleFactor: 2, mobile: +W < 768 });
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "Math.random = () => 0.002028;" }); // 늘 같은 씨앗 2028
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "Math.random = () => 0.002028;" }); // 늘 같은 씨앗
     const url = "file://" + path.join(root, "index.html");
     const open = async () => (await send("Page.navigate", { url }), await wait(350));
     const shot = async (n) => {
@@ -122,6 +122,9 @@ async function main() {
     check("자리 넷의 예상과 버튼이 한 화면", !hiddenDays.length, hiddenDays.join(","));
     check("껐다 켜도 화면이 그대로 (6, 12, 18일째)", resumed);
     check("장사 결과가 1.5초 안", slowest <= 1600, slowest + "ms (재는 틈 포함)");
+    await tap("[data-do=copy]");
+    await wait(150);
+    check("기록을 복사했다고 알림", (await text("#copied")).length > 0, await text("#copied"));
     const again = await js(`(async()=>{const t=performance.now();document.querySelector("[data-do=again]").click();while(!document.querySelector("[data-place]"))await new Promise(requestAnimationFrame);return Math.round(performance.now()-t)})()`);
     check("다시 하기 뒤 1초 안에 첫날", again < 1000 && (await text(".hud")).startsWith("1일째"), again + "ms");
 
@@ -132,6 +135,12 @@ async function main() {
     await tap("[data-do=restart]");
     await wait(100);
     check("'처음부터'는 다시 물음", dialogs.length === 1, dialogs[0]);
+    // 늘 학교 앞에 서고 아무것도 안 사면 진다
+    await js(`(()=>{const go=(q)=>{const b=document.querySelector(q);if(b&&!b.disabled)b.click();return !!b};
+      for(let i=0;i<200&&!document.querySelector("[data-do=again]");i++){if(go("[data-place=school]"))go("[data-do=open]");else if(go("[data-secret]"))go("[data-do=secret]");else go("[data-do=next]")}})()`);
+    await shot("S4b");
+    await measure("진 결과");
+    check("진 판도 까닭과 함께 끝남", /모자랐다/.test(await text(".end")), await text(".end .warn"));
     check("가로로 넘치거나 잘린 곳 없음", wide <= 0, wide + "");
     check("콘솔 오류 0개", errors.length === 0, errors.join(" / "));
     console.log(checks.join("\n"));

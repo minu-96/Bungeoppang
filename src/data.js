@@ -79,6 +79,7 @@
       restart: "처음부터",
       restartAsk: "지금 판이 사라집니다. 처음부터 할까요?",
       day: "{day}일째 / {days}",
+      dayOnly: "{day}일째",
       won: "{n}원",
       rentShort: "{day}일째 자릿세까지 {n}원 모자람",
       rentReady: "{day}일째 자릿세 {n}원",
@@ -106,6 +107,15 @@
       next: "다음 날",
       again: "다시 하기",
       savedMoney: "남긴 돈",
+      bestMoney: "가장 많이 남긴 기록",
+      lost: "{week}주 자릿세에 {n}원 모자랐다",
+      topDay: "가장 많이 번 날",
+      missedDay: "가장 아까운 날",
+      tightDay: "자릿세가 가장 빠듯했던 날",
+      chosen: "고른 비법",
+      why: { seats: "칸이 비었음", pan: "틀이 모자랐음", price: "값이 맞지 않았음", news: "소식을 놓쳤음" },
+      copy: "기록 복사",
+      copied: "복사했습니다.",
     },
 
     ui: { lineGap: 300 }, // 장사 결과가 한 줄씩 나오는 간격(1000분의 1초)
