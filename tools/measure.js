@@ -86,7 +86,7 @@ const SAMES = ROUTES.flatMap((w) => PRICES.flatMap((v) => ORDERS.flatMap((o) => 
 const FOLLOWS = PRICES.flatMap((v) => ORDERS.flatMap((o) => STOPS.map((d) => follow(v, o, d))));
 
 // 모레까지의 벌이를 더해 고른다. ahead 1이면 오늘만
-function lookAhead(s, ahead) {
+function lookAhead(s, ahead, score) {
   const use = s.secrets.includes("settle") ? D.secrets.settle.seatUse : D.seats.use;
   let top = -Infinity, choice = null;
   (function go(t, depth, sum, first) {
@@ -98,11 +98,17 @@ function lookAhead(s, ahead) {
       const v = R.best(PRICES.map((c) => R.preview(t, p, c)));
       const seats = {};
       for (const q of PLACES) seats[q] = q === p ? Math.max(0, t.seats[q] - use) : Math.min(D.seats.max, t.seats[q] + D.seats.rest);
-      go({ ...t, day: t.day + 1, seats, money: t.money + v.gainMid, kept: 0, soldOut: v.mid >= v.stock }, depth - 1, sum + v.gainMid, first || [p, v.price]);
+      go({ ...t, order: t.order && t.order.day === t.day ? null : t.order, day: t.day + 1, seats, money: t.money + v.gainMid, kept: 0, soldOut: v.mid >= v.stock }, depth - 1, sum + v.gainMid, first || [p, v.price]);
     }
   })(s, Math.min(ahead, D.days - s.day + 1), 0, null);
-  return choice;
+  return score ? top : choice;
 }
+// 받았을 때와 안 받았을 때 모레까지의 벌이를 견준다
+function judgeOrder(s) {
+  const t = { ...s, day: s.day + 1 };
+  return lookAhead({ ...t, order: s.offerOrder }, 3, true) > lookAhead({ ...t, order: null }, 3, true);
+}
+const ORDER = { "안 받음": () => false, "늘 받음": () => true, "보고 고름": judgeOrder };
 const planner = (ahead = 3, first = null) => ({
   open: (s) => lookAhead(s, ahead),
   night(s) {
@@ -142,6 +148,7 @@ function play(who, seed, force) {
       R.takeSecret(s, who.secret(s, r));
     } else {
       who.night(s, r);
+      if (s.offerOrder && who.order && who.order(s)) R.takeOrder(s);
       R.nextDay(s);
     }
   }
@@ -157,6 +164,7 @@ const saved = (games) => mean(games.map((s) => s.money));
 const WHO = {
   pass: () => pass, anyhow: () => anyhow, clumsy: () => clumsy, normal: () => normal,
   same: (i) => SAMES[i], follow: (i) => FOLLOWS[i], plan: (ahead, first) => planner(ahead, first),
+  order: (kind, how) => ({ ...(kind === "plan" ? planner() : normal), order: ORDER[how] }),
 };
 const make = ([kind, ...args]) => WHO[kind](...args);
 
@@ -202,10 +210,12 @@ async function main() {
   const bestSame = SAMES[iSame], bestFollow = FOLLOWS[iFollow];
   const people = { "넘기기만": ["pass"], "아무렇게나": ["anyhow"], "늘 같은 방법": ["same", iSame], "서툼": ["clumsy"], "보통": ["normal"], "소식만": ["follow", iFollow], "계획": ["plan", 3] };
   const M = Math.max(50, Math.round(N / 2)), ids = Object.keys(D.secrets), names = Object.keys(people);
+  const ORDERED = [["보통", "normal"], ["계획", "plan"]].flatMap(([n, k]) => Object.keys(ORDER).map((how) => [n, k, how]));
   const got = await runAll([
     ...names.map((x) => ({ who: people[x], n: N, from: SEED })),
     ...ids.map((id) => ({ who: ["plan", 3, id], n: M, from: SEED + 50000, force: id, small: true })),
     ...[1, 3].map((ahead) => ({ who: ["plan", ahead], n: M, from: SEED, small: true })),
+    ...ORDERED.map(([, kind, how]) => ({ who: ["order", kind, how], n: M, from: SEED + 70000 })),
   ]);
   const out = [];
   const say = (x = "") => out.push(x);
@@ -278,7 +288,17 @@ async function main() {
   say();
   say("## 앞을 보는 날 수");
   say();
-  say(`- 오늘만: ${man(saved(got.at(-2)))}만, 모레까지: ${man(saved(got.at(-1)))}만 (기획서: 140만, 156만)`);
+  say(`- 오늘만: ${man(saved(got[names.length + ids.length]))}만, 모레까지: ${man(saved(got[names.length + ids.length + 1]))}만 (기획서: 140만, 156만)`);
+  say();
+  say("## 단체 주문 (위의 표는 모두 주문을 안 받은 값)");
+  say();
+  say("| 사람 | 주문을 | 남긴 돈(평균, 만) | 받은 비율 | 지킨 비율 | 겨울을 남 |");
+  say("|---|---|---|---|---|---|");
+  ORDERED.forEach(([n, , how], i) => {
+    const g = got[names.length + ids.length + 2 + i], e = g.flatMap((s) => s.log);
+    const offered = e.filter((x) => D.order.nights.includes(x.day)).length, took = e.filter((x) => x.took).length;
+    say(`| ${n} | ${how} | ${man(saved(g))} | ${pct((100 * took) / offered)}% | ${took ? pct((100 * e.filter((x) => x.order?.kept).length) / took) + "%" : "-"} | ${pct(share(g, (s) => s.end !== "failed"))}% |`);
+  });
   say();
   say(`걸린 시간 ${((Date.now() - began) / 1000).toFixed(0)}초`);
   console.log(out.join("\n"));

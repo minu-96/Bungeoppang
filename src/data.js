@@ -60,6 +60,9 @@
     },
     secretChoices: 3,
 
+    // 단체 주문. 양은 틀의, 받을 돈은 제값의, 낼 돈은 받을 돈의 몇 배인지
+    order: { nights: [2, 7, 12, 17], ahead: 2, share: 0.5, pay: 1, fine: 0.5 },
+
     ends: [
       { id: "shop", from: 800000, name: "봄에 가게를 연다" },
       { id: "warm", from: 400000, name: "따뜻한 겨울" },
@@ -94,6 +97,13 @@
       left: "{n}봉지가 남았습니다.",
       regularUp: "단골이 {n}명 늘었습니다.",
       regularDown: "단골이 {n}명 줄었습니다.",
+      order: "단체 주문",
+      orderAt: "{when} {place}에서 {n}봉지",
+      orderTerms: "지키면 {pay}원을 받고, 못 지키면 {fine}원을 냅니다.",
+      orderTake: "주문 받기",
+      orderTag: "주문 {n}봉지",
+      orderKept: "주문 {n}봉지를 냈습니다.",
+      orderMissed: "주문을 못 지켜 {n}원을 냈습니다.",
       rentPaid: "자릿세 {n}원을 냈습니다.",
       rentCredit: "모자란 돈은 외상으로 달아 둡니다. 다음에 {n}원을 더 냅니다.",
       filled: "밑천이 모자라 {n}원으로 채웠습니다.",
@@ -113,7 +123,7 @@
       missedDay: "가장 아까운 날",
       tightDay: "자릿세가 가장 빠듯했던 날",
       chosen: "고른 비법",
-      why: { money: "재료비가 모자랐음", seats: "칸이 비었음", pan: "틀이 모자랐음", price: "값이 맞지 않았음", news: "소식을 놓쳤음" },
+      why: { money: "재료비가 모자랐음", seats: "칸이 비었음", pan: "틀이 모자랐음", price: "값이 맞지 않았음", news: "소식을 놓쳤음", order: "주문을 못 지켰음" },
       copy: "기록 복사",
       copied: "복사했습니다.",
     },

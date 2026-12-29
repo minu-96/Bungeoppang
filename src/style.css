@@ -69,6 +69,8 @@ summary { cursor: pointer; padding: 8px 0; }
 .result .gain { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .notice { font-weight: 700; }
 .warn { color: var(--bean); font-weight: 700; }
+.order.took { border: 3px solid var(--bean); padding: 6px 9px; }
+.tag { color: var(--bean); font-size: 13px; }
 .goods { display: flex; align-items: center; gap: 10px; }
 .goods > div { flex: 1; min-width: 0; }
 .goods .btn { min-width: 98px; font-variant-numeric: tabular-nums; }

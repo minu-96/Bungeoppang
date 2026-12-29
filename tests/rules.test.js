@@ -276,3 +276,79 @@ test("전날 아무것도 안 샀으면 재료비 탓이 아님", () => {
     assert.notEqual(R.review(R.toRecord(s)).missed?.why, "money");
   }
 });
+
+// 2일째 밤에 주문을 받은 판
+function ordered(seed, change = {}) {
+  const s = R.newGame(seed);
+  R.open(s, "school", "fair");
+  R.nextDay(s);
+  R.open(s, "market", "fair");
+  Object.assign(s, change);
+  return s;
+}
+
+test("주문: 정해진 밤에만 오고, 모레 1등 자리는 아니며, 양과 돈이 기획서대로", () => {
+  for (let i = 0; i < 300; i++) {
+    const s = ordered(i), o = s.offerOrder, news = D.news[s.news[3]];
+    assert.equal(o.day, 4);
+    assert.notEqual(o.place, R.PLACES.reduce((a, p) => (news[p] > news[a] ? p : a)));
+    assert.deepEqual([o.bags, o.pay], [12, Math.round((12 * 2000 * D.places[o.place].price) / 1000) * 1000]);
+    assert.equal(o.fine, Math.round(o.pay / 2000 + 1e-9) * 1000);
+    R.nextDay(s);
+    R.open(s, "station", "fair");
+    assert.equal(s.offerOrder, null);
+  }
+});
+
+test("주문: 지키면 먼저 내고 받을 돈, 다른 자리면 낼 돈, 가진 돈까지만", () => {
+  const due = { day: 3, place: "market", bags: 12, pay: 24000, fine: 12000 };
+  const day = (over) => at(3, "plain", { order: { ...due }, ...over });
+  let s = day({ money: 30000 });
+  const v = R.preview(s, "market", "fair");
+  assert.deepEqual([v.bake, v.free, v.kept], [24, 12, true]);
+  let e = R.open(s, "market", "fair", 20);
+  assert.deepEqual([e.sold, e.away, e.order.got, e.gain, s.order], [12, 8, 24000, 12 * 2000 + 24000 - 24 * 480, null]);
+
+  s = day({ money: 30000 });
+  e = R.open(s, "station", "fair", 20);
+  assert.deepEqual([e.order.kept, e.order.got], [false, -12000]);
+
+  s = day({ money: 12 * 480 - 1 }); // 열한 봉지만 구울 수 있음
+  e = R.open(s, "market", "fair", 20);
+  assert.deepEqual([e.bake, e.order.kept, e.sold], [11, false, 11]);
+
+  s = day({ money: 0 });
+  e = R.open(s, "market", "fair", 20);
+  assert.equal(e.order.got, 0);
+  assert.equal(s.money, 0);
+});
+
+test("주문: 무르면 그대로, 받은 판도 기록으로 되살아남", () => {
+  const s = ordered(3), was = JSON.stringify(s);
+  R.takeOrder(s);
+  R.dropOrder(s);
+  assert.equal(JSON.stringify(s), was);
+  R.takeOrder(s);
+  R.nextDay(s);
+  assert.equal(s.order.day, 4);
+  assert.deepEqual(R.replay(JSON.parse(JSON.stringify(R.toRecord(s)))), s);
+});
+
+test("돌아보기: 받은 주문을 못 지킨 날의 까닭", () => {
+  let found = 0;
+  for (let i = 0; i < 200; i++) {
+    const s = ordered(i);
+    R.takeOrder(s);
+    const place = s.order.place;
+    R.nextDay(s);
+    R.open(s, "station", "fair");
+    R.nextDay(s);
+    R.open(s, place === "park" ? "station" : "park", "fair");
+    const v = R.review(R.toRecord(s));
+    if (v.missed.day === 4) {
+      found++;
+      assert.equal(v.missed.why, "order");
+    }
+  }
+  assert.ok(found > 0);
+});

@@ -91,7 +91,7 @@
       const ahead = [0, 1, 2].filter((i) => s.day + i <= D.days).map((i) => `${T.when[i]} ×${D.news[R.newsOf(s, s.day + i)][p]}`).join(" · ");
       return `<button class="card pick" data-place="${p}" ${pressed(ui.place === p)}>
         <span class="row"><span class="name">${P.name}</span><span class="soft">${ahead}</span></span>
-        <span class="row"><span>${T.seats} <span class="seats">${"●".repeat(s.seats[p])}${"○".repeat(D.seats.max - s.seats[p])}</span></span><span>${say(T.regular, { n: s.regulars[p] })}</span></span>
+        <span class="row"><span>${T.seats} <span class="seats">${"●".repeat(s.seats[p])}${"○".repeat(D.seats.max - s.seats[p])}</span></span>${s.order && s.order.place === p ? `<b class="tag">${s.order.day === s.day ? "" : `${T.when[s.order.day - s.day]} · `}${say(T.orderTag, { n: s.order.bags })}</b>` : ""}<span>${say(T.regular, { n: s.regulars[p] })}</span></span>
         <span class="forecast">${say(T.forecast, { guests: range(v.low, v.high), stock: v.stock, money: range(thousand(v.gainLow), thousand(v.gainHigh)) })}</span>
         <span class="soft line">${P.line}</span></button>`;
     }).join("");
@@ -105,6 +105,7 @@
     const out = [`<p>${say(T.sold, { guests: e.guests, sold: e.sold })}</p>`];
     if (e.away) out.push(`<p>${say(T.away, { n: e.away })}</p>`);
     if (e.left) out.push(`<p>${say(T.left, { n: e.left })}</p>`);
+    if (e.order) out.push(`<p class="${e.order.kept ? "" : "warn"}">${e.order.kept ? say(T.orderKept, { n: e.order.bags }) : say(T.orderMissed, { n: num(-e.order.got) })}</p>`);
     out.push(`<p class="gain">${e.gain >= 0 ? "+" : ""}${won(e.gain)}</p>`);
     if (e.regular) out.push(`<p>${say(e.regular > 0 ? T.regularUp : T.regularDown, { n: Math.abs(e.regular) })}</p>`);
     return out;
@@ -130,7 +131,7 @@
         ${cost === null ? "" : `<button class="btn" data-buy="${g}" aria-label="${G.name} ${won(cost)}" ${R.canBuy(s, g) ? "" : "disabled"}>${won(cost)}</button>`}</section>`;
     }).join("");
     const short = Math.ceil(R.shortTomorrow(s) / 1000) * 1000;
-    return `${news(1)}${rows}<div class="foot">${short ? `<p class="warn" role="status">${say(T.runShort, { n: num(short) })}</p>` : ""}
+    return `${news(1)}${orderCard()}${rows}<div class="foot">${short ? `<p class="warn" role="status">${say(T.runShort, { n: num(short) })}</p>` : ""}
       <div class="pair">${s.bought.length ? `<button class="btn" data-do="undo">${T.undo}</button>` : ""}<button class="btn main" data-do="next">${T.next}</button></div></div>${menu()}`;
   }
 
@@ -156,8 +157,9 @@
       hidden.forEach((x) => (x.style.visibility = ""));
       rest.style.display = "contents";
     };
-    hidden.forEach((x, i) => timers.push(setTimeout(() => (x.style.visibility = ""), D.ui.lineGap * (i + 1))));
-    timers.push(setTimeout(all, D.ui.lineGap * lines.length));
+    const gap = Math.min(D.ui.lineGap, 1450 / lines.length); // 줄이 많아도 1.5초 안
+    hidden.forEach((x, i) => timers.push(setTimeout(() => (x.style.visibility = ""), gap * (i + 1))));
+    timers.push(setTimeout(all, gap * lines.length));
     app.querySelector(".result").addEventListener("click", all);
   }
   const stopTimers = () => {
@@ -168,6 +170,18 @@
   const endName = () => (s.end === D.failed.id ? D.failed : D.ends.find((e) => e.id === s.end)).name;
   const bestMoney = () => Number(store.get(KEY.best)) || 0;
   const bestLine = () => (bestMoney() ? `<p class="soft">${T.bestMoney} ${won(bestMoney())}</p>` : "");
+  // 받아 둔 주문이나 오늘 밤 온 주문
+  const orderAt = (o) => say(T.orderAt, { when: T.when[o.day - s.day], place: D.places[o.place].name, n: o.bags });
+  function orderCard() {
+    const o = s.offerOrder || s.order;
+    if (!o) return "";
+    const took = s.order === o || !!s.log.at(-1).took;
+    const terms = s.offerOrder ? `<p>${say(T.orderTerms, { pay: num(o.pay), fine: num(o.fine) })}</p>` : "";
+    const button = s.offerOrder ? `<button class="btn" data-do="${took ? "dropOrder" : "takeOrder"}">${took ? T.undo : T.orderTake}</button>` : "";
+    return `<section class="card order${took ? " took" : ""}"><p class="row"><span><span class="soft">${T.order}</span> <b class="name">${orderAt(o)}</b></span></p>
+      <div class="goods"><div>${terms}</div>${button}</div></section>`;
+  }
+
   const signed = (n) => `${n >= 0 ? "+" : ""}${won(n)}`;
   const spot = (place, price) => `${D.places[place].name} · ${D.prices[price].name}`;
   const dayName = (d) => `${say(T.dayOnly, { day: d.day })} · ${D.news[d.news].name}`;
@@ -191,7 +205,7 @@
   // 사람이 읽을 줄과, 붙여 넣으면 같은 판이 다시 되는 줄
   function recordText() {
     const lines = s.log.map((e) => [dayName(e), spot(e.place, e.price), `${T.seats} ${e.guests}`, `${e.sold}/${e.sold + e.left}`, signed(e.gain),
-      ...e.buys.map((g) => D.goods[g].name), ...(e.secret ? [D.secrets[e.secret].name] : [])].join(" · "));
+      ...e.buys.map((g) => D.goods[g].name), ...(e.secret ? [D.secrets[e.secret].name] : []), ...(e.took ? [T.orderTake] : []), ...(e.order ? [e.order.kept ? say(T.orderTag, { n: e.order.bags }) : T.why.order] : [])].join(" · "));
     return [T.title, `${endName()} ${won(s.money)}`, ...lines, JSON.stringify(R.toRecord(s))].join("\n");
   }
   async function toClipboard(text) {
@@ -258,6 +272,14 @@
     },
     undo() {
       R.undoBuy(s);
+      draw();
+    },
+    takeOrder() {
+      R.takeOrder(s);
+      draw();
+    },
+    dropOrder() {
+      R.dropOrder(s);
       draw();
     },
     next() {

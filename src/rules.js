@@ -50,6 +50,7 @@
       soldOut: false, // 어제 하나도 남기지 않았는지
       credits: 0, debt: 0,
       log: [], bought: [], end: null,
+      offerOrder: null, order: null, // 오늘 밤 온 주문, 받아 둔 주문
       spent: 0, // 어젯밤 살 것에 쓴 돈
     };
   }
@@ -78,10 +79,14 @@
     const high = round(mean * (1 + P.spread)) + reg;
     const mid = round(mean) + reg;
     const cost = D.baseCost * P.cost;
-    const bake = Math.max(0, Math.min(Math.min(pan, high) - s.kept, Math.floor(s.money / cost)));
+    const due = s.order && s.order.day === s.day ? s.order : null, here = !!due && due.place === place;
+    const bake = Math.max(0, Math.min(Math.min(pan, high + (here ? due.bags : 0)) - s.kept, Math.floor(s.money / cost)));
     const stock = s.kept + bake;
-    const gain = (guests) => Math.min(guests, stock) * unit - bake * cost;
-    return { place, price, mean, unit, low, high, mid, bake, stock, cost, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
+    const kept = here && stock >= due.bags; // 주문에 먼저 내고 남은 것을 손님에게
+    const free = stock - (kept ? due.bags : 0);
+    const extra = !due ? 0 : kept ? due.pay : -due.fine;
+    const gain = (guests) => Math.min(guests, free) * unit - bake * cost + extra;
+    return { place, price, mean, unit, low, high, mid, bake, stock, free, cost, due, kept, gainLow: gain(low), gainHigh: gain(high), gainMid: gain(mid) };
   }
 
   // 장사. guests를 주면 흔들림 대신 그 손님 수를 쓴다(시험용)
@@ -94,8 +99,15 @@
       guests = round(v.mean * (1 + shake)) + s.regulars[place];
     }
     s.money -= v.bake * v.cost; // ① 재료비 ② 손님
-    const sold = Math.min(guests, v.stock), away = guests - sold, left = v.stock - sold;
+    const sold = Math.min(guests, v.free), away = guests - sold, left = v.free - sold;
     s.money += sold * v.unit; // ③
+    let order = null;
+    if (v.due) {
+      const got = v.kept ? v.due.pay : 0 - Math.min(v.due.fine, s.money);
+      s.money += got;
+      order = { bags: v.due.bags, kept: v.kept, got };
+      s.order = null;
+    }
 
     const before = s.regulars[place];
     let reg = before; // ④
@@ -117,14 +129,36 @@
 
     const entry = {
       day: s.day, news: newsOf(s), place, price, guests, unit: v.unit, bake: v.bake, sold, away, left,
-      earned: sold * v.unit, paid: v.bake * v.cost, regular: s.regulars[place] - before, buys: [],
+      earned: sold * v.unit, paid: v.bake * v.cost, regular: s.regulars[place] - before, order, buys: [], took: false,
     };
-    entry.gain = entry.earned - entry.paid;
+    entry.gain = entry.earned - entry.paid + (order ? order.got : 0);
     s.log.push(entry);
     s.bought = [];
+    s.offerOrder = D.order.nights.includes(s.day) ? makeOrder(s) : null;
     if (s.day % D.rent.every === 0) payRent(s, entry);
     else s.phase = "night";
     return entry;
+  }
+
+  // 모레 배율이 가장 높은 자리를 뺀 셋 가운데 하나에서 온다
+  function makeOrder(s) {
+    const O = D.order, day = s.day + O.ahead, news = D.news[newsOf(s, day)];
+    const top = PLACES.reduce((a, p) => (news[p] > news[a] ? p : a));
+    const can = PLACES.filter((p) => p !== top);
+    const place = can[Math.floor(stream(s.seed, "orders", s.day)() * can.length)];
+    const bags = round(step(s, "pan") * O.share);
+    const pay = round(bags * step(s, "filling") * D.places[place].price * O.pay, 1000);
+    return { day, place, bags, pay, fine: round(pay * O.fine, 1000) };
+  }
+  function takeOrder(s) {
+    if (s.phase !== "night" || !s.offerOrder) throw new Error("받을 주문이 없음");
+    s.order = s.offerOrder;
+    s.log[s.log.length - 1].took = true;
+  }
+  function dropOrder(s) {
+    if (s.phase !== "night" || !s.log[s.log.length - 1].took) return;
+    s.order = null;
+    s.log[s.log.length - 1].took = false;
   }
 
   const nextRentDay = (s) => Math.ceil(s.day / D.rent.every) * D.rent.every;
@@ -208,6 +242,7 @@
     if (s.phase !== "night") throw new Error("밤이 아님");
     s.spent = s.bought.reduce((a, x) => a + x.cost, 0);
     s.bought = [];
+    s.offerOrder = null;
     s.day++;
     s.phase = "morning";
   }
@@ -216,7 +251,7 @@
   function toRecord(s) {
     return {
       version: s.version, seed: s.seed, phase: s.phase,
-      days: s.log.map((e) => ({ place: e.place, price: e.price, secret: e.secret, buys: [...e.buys] })),
+      days: s.log.map((e) => ({ place: e.place, price: e.price, secret: e.secret, buys: [...e.buys], ...(e.took ? { order: true } : {}) })),
     };
   }
 
@@ -231,6 +266,7 @@
       open(s, d.place, d.price);
       if (d.secret) takeSecret(s, d.secret);
       for (const g of d.buys) buy(s, g);
+      if (d.order) takeOrder(s);
     });
     if (record.phase === "morning" && s.phase === "night") nextDay(s);
     if (s.phase !== record.phase) throw new Error("끊긴 기록");
@@ -248,7 +284,7 @@
 
   // 며칠이면 본전인지. 보통 날(모든 자리 4칸, 소식은 나오는 비율대로)의 가장 좋은 벌이가 얼마나 느는지로 셈한다
   function typicalGain(s) {
-    const t = { ...s, day: Math.min(s.day + 1, D.days), seats: each(PLACES, () => D.seats.max - 1), money: 1e9, kept: 0, soldOut: false };
+    const t = { ...s, day: Math.min(s.day + 1, D.days), seats: each(PLACES, () => D.seats.max - 1), money: 1e9, kept: 0, soldOut: false, order: null };
     const plain = t.day < D.rush.from ? D.plainChance : 0;
     const names = Object.keys(D.news);
     return names.reduce((sum, n) => {
@@ -285,7 +321,9 @@
   // 왜 아까웠는지. 그 자리에서 재료비, 칸, 틀, 값 하나만 좋았다면 얼마나 더 벌었을지 견준다.
   // 넷 다 놓친 돈의 절반이 안 되고 다른 자리가 1등이었으면 소식을 놓친 것
   function reason(t, d) {
-    const now = preview(t, d.place, d.price).gainMid;
+    const v = preview(t, d.place, d.price);
+    if (v.due && !v.kept) return () => "order"; // 그날 받은 주문을 못 지켰으면 이것이 먼저
+    const now = v.gainMid;
     const gains = {
       money: preview(unspent(t), d.place, d.price).gainMid - now,
       seats: preview({ ...t, seats: { ...t.seats, [d.place]: D.seats.max } }, d.place, d.price).gainMid - now,
@@ -309,7 +347,7 @@
 
   const API = {
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
-    costOf, canBuy, buy, undoBuy, nextDay, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
+    costOf, canBuy, buy, undoBuy, nextDay, takeOrder, dropOrder, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.BungeoRules = API;
