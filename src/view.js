@@ -129,7 +129,8 @@
         <p class="soft">${note}</p></div>
         ${cost === null ? "" : `<button class="btn" data-buy="${g}" aria-label="${G.name} ${won(cost)}" ${R.canBuy(s, g) ? "" : "disabled"}>${won(cost)}</button>`}</section>`;
     }).join("");
-    return `${news(1)}${rows}<div class="foot">${R.mayRunShort(s) ? `<p class="warn">${T.runShort}</p>` : ""}
+    const short = Math.ceil(R.shortTomorrow(s) / 1000) * 1000;
+    return `${news(1)}${rows}<div class="foot">${short ? `<p class="warn" role="status">${say(T.runShort, { n: num(short) })}</p>` : ""}
       <div class="pair">${s.bought.length ? `<button class="btn" data-do="undo">${T.undo}</button>` : ""}<button class="btn main" data-do="next">${T.next}</button></div></div>${menu()}`;
   }
 

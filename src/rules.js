@@ -50,6 +50,7 @@
       soldOut: false, // 어제 하나도 남기지 않았는지
       credits: 0, debt: 0,
       log: [], bought: [], end: null,
+      spent: 0, // 어젯밤 살 것에 쓴 돈
     };
   }
 
@@ -205,6 +206,7 @@
 
   function nextDay(s) {
     if (s.phase !== "night") throw new Error("밤이 아님");
+    s.spent = s.bought.reduce((a, x) => a + x.cost, 0);
     s.bought = [];
     s.day++;
     s.phase = "morning";
@@ -235,8 +237,11 @@
     return s;
   }
 
-  // 남은 돈으로 틀을 다 채워 굽지 못할 수 있는지
-  const mayRunShort = (s) => s.money < panSize(s) * D.baseCost;
+  // 내일 가장 많이 벌 수 있는 것을 다 구우려면 모자란 돈. 밤에 부른다
+  function shortTomorrow(s) {
+    const top = best(allOptions({ ...s, day: s.day + 1, money: 1e9 }));
+    return Math.max(0, top.bake * top.cost - s.money);
+  }
 
   const allOptions = (s) => PLACES.flatMap((p) => PRICES.map((v) => preview(s, p, v)));
   const best = (list) => list.reduce((a, b) => (b.gainMid > a.gainMid ? b : a));
@@ -259,10 +264,13 @@
     return more > 0 ? Math.ceil(cost / more) : null;
   }
 
+  // 어젯밤 아무것도 안 샀다면 있었을 돈. 산 것은 그대로 둔다
+  const unspent = (t) => ({ ...t, money: t.money + t.spent });
+
   // 판을 돌아본다. 처음부터 다시 풀며 그날 보이던 예상의 가운데로 견준다
   function review(record) {
     const seen = [];
-    const s = replay(record, (t, d) => seen.push({ best: best(allOptions(t)), why: reason(t, d) }));
+    const s = replay(record, (t, d) => seen.push({ best: best(allOptions(unspent(t))), why: reason(t, d) }));
     const days = s.log.map((e, i) => ({ ...e, best: seen[i].best, missed: seen[i].best.gainMid - e.gain }));
     const most = (list, f) => list.reduce((a, b) => (f(b) > f(a) ? b : a));
     const missed = most(days, (d) => d.missed);
@@ -274,16 +282,17 @@
     };
   }
 
-  // 왜 아까웠는지. 그 자리에서 칸, 틀, 값 하나만 좋았다면 얼마나 더 벌었을지 견준다.
-  // 셋 다 놓친 돈의 절반이 안 되고 다른 자리가 1등이었으면 소식을 놓친 것
+  // 왜 아까웠는지. 그 자리에서 재료비, 칸, 틀, 값 하나만 좋았다면 얼마나 더 벌었을지 견준다.
+  // 넷 다 놓친 돈의 절반이 안 되고 다른 자리가 1등이었으면 소식을 놓친 것
   function reason(t, d) {
     const now = preview(t, d.place, d.price).gainMid;
     const gains = {
+      money: preview(unspent(t), d.place, d.price).gainMid - now,
       seats: preview({ ...t, seats: { ...t.seats, [d.place]: D.seats.max } }, d.place, d.price).gainMid - now,
       pan: preview(t, d.place, d.price, 1e6).gainMid - now,
       price: best(PRICES.map((c) => preview(t, d.place, c))).gainMid - now,
     };
-    const other = best(allOptions(t)).place !== d.place;
+    const other = best(allOptions(unspent(t))).place !== d.place;
     return (lost) => {
       const top = Object.keys(gains).reduce((a, b) => (gains[b] > gains[a] ? b : a));
       if (other && gains[top] < lost / 2) return "news";
@@ -300,7 +309,7 @@
 
   const API = {
     D, PLACES, PRICES, GOODS, stream, makeNews, newGame, newsOf, preview, open, nextRentDay, rentDue, takeSecret,
-    costOf, canBuy, buy, undoBuy, nextDay, mayRunShort, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
+    costOf, canBuy, buy, undoBuy, nextDay, shortTomorrow, allOptions, best, typicalGain, payback, panSize, step, toRecord, replay, review, parseRecord,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = API;
   else root.BungeoRules = API;

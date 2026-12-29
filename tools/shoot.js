@@ -135,6 +135,18 @@ async function main() {
     await tap("[data-do=restart]");
     await wait(100);
     check("'처음부터'는 다시 물음", dialogs.length === 1, dialogs[0]);
+    // 첫날 밤에 살 수 있는 만큼 다 사면 경고가 뜨고, 다 무르면 사라진다
+    await tap("[data-place=station]");
+    await tap("[data-do=open]");
+    await js(`document.querySelector(".result").click()`);
+    const before = await text(".foot .warn");
+    while (await has("[data-buy]:not(:disabled)")) await tap("[data-buy]:not(:disabled)");
+    const warned = await text(".foot .warn");
+    await shot("S2w");
+    while (await has("[data-do=undo]")) await tap("[data-do=undo]");
+    const after = await text(".foot .warn");
+    check("다 사면 모자란 재료비가 뜨고, 무르면 사라짐", !before && /[\d,]+원/.test(warned) && !after, warned);
+    await tap("[data-do=next]");
     // 늘 학교 앞에 서고 아무것도 안 사면 진다
     await js(`(()=>{const go=(q)=>{const b=document.querySelector(q);if(b&&!b.disabled)b.click();return !!b};
       for(let i=0;i<200&&!document.querySelector("[data-do=again]");i++){if(go("[data-place=school]"))go("[data-do=open]");else if(go("[data-secret]"))go("[data-do=secret]");else go("[data-do=next]")}})()`);

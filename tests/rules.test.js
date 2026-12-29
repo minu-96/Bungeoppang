@@ -222,7 +222,7 @@ test("돌아보기: 가장 아까운 날은 그날 가장 벌 수 있던 것에�
       else R.nextDay(s);
     }
     const record = R.toRecord(s), v = R.review(record), lost = [];
-    R.replay(record, (t) => lost.push(R.best(R.allOptions(t)).gainMid - s.log[t.day - 1].gain));
+    R.replay(record, (t) => lost.push(R.best(R.allOptions({ ...t, money: t.money + t.spent })).gainMid - s.log[t.day - 1].gain));
     assert.equal(v.missed.missed, Math.max(...lost));
     assert.equal(v.top.gain, Math.max(...s.log.map((e) => e.gain)));
     assert.equal(v.missed.best.gainMid - v.missed.gain, v.missed.missed);
@@ -246,4 +246,33 @@ test("기록: 복사한 글에서 같은 판이 다시 됨", () => {
   const text = "붕어빵 한 철\n1일째 …\n" + JSON.stringify(R.toRecord(s));
   assert.deepEqual(R.replay(R.parseRecord(text)), s);
   assert.throws(() => R.parseRecord("아무 글"));
+});
+
+// 재미 관문에서 사람이 해 본 판
+const PLAYED = {"version":1,"seed":700427,"phase":"end","days":[{"place":"station","price":"fair","buys":["pan","lamp"]},{"place":"park","price":"fair","buys":["lamp"]},{"place":"market","price":"dear","buys":["pan"]},{"place":"school","price":"fair","buys":["lamp"]},{"place":"station","price":"fair","secret":"wheel","buys":["lamp"]},{"place":"market","price":"fair","buys":[]},{"place":"park","price":"dear","buys":["filling","pan"]},{"place":"school","price":"dear","buys":["pan","filling"]},{"place":"station","price":"fair","buys":[]},{"place":"park","price":"cheap","secret":"ledger","buys":[]},{"place":"market","price":"fair","buys":["filling","pan"]},{"place":"school","price":"fair","buys":[]},{"place":"station","price":"fair","buys":["lamp"]},{"place":"park","price":"cheap","buys":[]},{"place":"market","price":"cheap","secret":"bulk","buys":["filling"]},{"place":"school","price":"cheap","buys":[]},{"place":"station","price":"cheap","buys":["lamp"]},{"place":"park","price":"fair","buys":[]},{"place":"market","price":"cheap","buys":[]},{"place":"station","price":"fair","buys":[]}]};
+
+test("해 본 판: 262,440원, 경고는 여섯 밤, 가장 아까운 날은 16일째 재료비", () => {
+  const warned = {};
+  const s = R.replay(PLAYED, (t) => {
+    if (t.day > 1) {
+      const short = R.shortTomorrow({ ...t, day: t.day - 1 });
+      if (short) warned[t.day - 1] = short;
+    }
+  });
+  assert.equal(s.money, 262440);
+  assert.deepEqual(warned, { 5: 15920, 8: 36920, 11: 17120, 12: 12320, 15: 43800, 16: 10200 });
+  const v = R.review(PLAYED);
+  assert.deepEqual([v.missed.day, v.missed.missed, v.missed.why], [16, 175600, "money"]);
+});
+
+test("전날 아무것도 안 샀으면 재료비 탓이 아님", () => {
+  for (let i = 0; i < 150; i++) {
+    const s = R.newGame(i);
+    while (s.phase !== "end") {
+      if (s.phase === "morning") R.open(s, R.PLACES[(i + s.day) % 4], "fair");
+      else if (s.phase === "secret") R.takeSecret(s, s.offer[0]);
+      else R.nextDay(s);
+    }
+    assert.notEqual(R.review(R.toRecord(s)).missed?.why, "money");
+  }
 });
